@@ -9,7 +9,11 @@ import {
 } from "../controllers/bannerController.js";
 
 import authMiddleware from "../middleware/authMiddleware.js";
-import adminMiddleware from "../middleware/adminMiddleware.js";
+import { requirePermission } from "../middleware/adminMiddleware.js";
+import {
+  cacheResponse,
+  invalidateCacheOnSuccess,
+} from "../middleware/cacheMiddleware.js";
 import upload from "../middleware/uploadMiddleware.js";
 
 
@@ -17,18 +21,21 @@ const router = express.Router();
 
 router.get(
   "/active/:type",
+  cacheResponse("banners", 600),
   getActiveBanner
 );
 
 router.get(
   "/",
+  cacheResponse("banners", 600),
   getBanners
 );
 
 router.post(
   "/",
   authMiddleware,
-  adminMiddleware,
+  requirePermission("banners", "create"),
+  invalidateCacheOnSuccess("banners"),
   upload.any(),
   createBanner
 );
@@ -36,7 +43,8 @@ router.post(
 router.put(
   "/:id",
   authMiddleware,
-  adminMiddleware,
+  requirePermission("banners", "edit"),
+  invalidateCacheOnSuccess("banners"),
   upload.any(),
   updateBanner
 );
@@ -44,7 +52,8 @@ router.put(
 router.delete(
   "/:id",
   authMiddleware,
-  adminMiddleware,
+  requirePermission("banners", "delete"),
+  invalidateCacheOnSuccess("banners"),
   deleteBanner
 );
 

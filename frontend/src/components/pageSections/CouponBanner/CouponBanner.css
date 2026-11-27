@@ -36,7 +36,9 @@
 }
 
 .coupon-banner-clickable.has-multiple {
-  gap: 12px;
+  gap: 16px;
+  padding: 10px 14px;
+  box-sizing: border-box;
 }
 
 .coupon-banner-clickable.has-multiple .coupon-banner-image {
@@ -97,7 +99,14 @@
   }
 
   .coupon-banner-clickable.has-multiple {
-    gap: 8px;
+    gap: 10px;
+    padding: 8px;
+  }
+
+  @media (max-width: 560px) {
+    .coupon-banner-clickable.has-multiple {
+      flex-direction: column;
+    }
   }
 
   .coupon-banner-image {

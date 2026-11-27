@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { ALL_USER_ROLES, ADMIN_STAFF_ROLES } from "../config/permissions.js";
 
 const userSchema = new mongoose.Schema(
   {
@@ -33,14 +34,81 @@ const userSchema = new mongoose.Schema(
     password: {
       type: String,
       required: function () {
-        return this.role === "admin";
+        return ADMIN_STAFF_ROLES.includes(this.role) && this.accountStatus !== "invited";
       },
     },
 
     role: {
       type: String,
-      enum: ["user", "admin"],
+      enum: ALL_USER_ROLES,
       default: "user",
+    },
+
+    accountStatus: {
+      type: String,
+      enum: ["active", "invited", "suspended"],
+      default: "active",
+    },
+
+    invitedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    invitedAt: {
+      type: Date,
+      default: null,
+    },
+
+    inviteTokenHash: {
+      type: String,
+      default: null,
+    },
+
+    inviteExpiresAt: {
+      type: Date,
+      default: null,
+    },
+
+    suspendedAt: {
+      type: Date,
+      default: null,
+    },
+
+    suspendedReason: {
+      type: String,
+      default: "",
+    },
+
+    twoFactorEnabled: {
+      type: Boolean,
+      default: false,
+    },
+
+    twoFactorSecret: {
+      type: String,
+      default: null,
+    },
+
+    twoFactorPendingSecret: {
+      type: String,
+      default: null,
+    },
+
+    twoFactorBackupCodes: {
+      type: [String],
+      default: [],
+    },
+
+    twoFactorEnabledAt: {
+      type: Date,
+      default: null,
+    },
+
+    permissions: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
     },
 
     avatar: {

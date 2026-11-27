@@ -8,7 +8,7 @@ import {
   deleteSizeGuide,
 } from "../controllers/sizeGuideController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
-import adminMiddleware from "../middleware/adminMiddleware.js";
+import { requirePermission } from "../middleware/adminMiddleware.js";
 
 const router = express.Router();
 
@@ -22,12 +22,12 @@ router.get("/category/:categoryId", getSizeGuideByCategory);
 router.get("/:id", getSizeGuideById);
 
 // Admin: create size guide
-router.post("/", authMiddleware, adminMiddleware, createSizeGuide);
+router.post("/", authMiddleware, requirePermission("sizeGuides", "create"), createSizeGuide);
 
 // Admin: update size guide
-router.put("/:id", authMiddleware, adminMiddleware, updateSizeGuide);
+router.put("/:id", authMiddleware, requirePermission("sizeGuides", "edit"), updateSizeGuide);
 
 // Admin: delete size guide
-router.delete("/:id", authMiddleware, adminMiddleware, deleteSizeGuide);
+router.delete("/:id", authMiddleware, requirePermission("sizeGuides", "delete"), deleteSizeGuide);
 
 export default router;

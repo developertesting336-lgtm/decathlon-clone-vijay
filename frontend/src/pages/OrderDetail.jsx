@@ -15,11 +15,14 @@ import {
   FiX,
   FiEdit3,
 } from "react-icons/fi";
-import { FaStar, FaRegStar } from "react-icons/fa";
+import { FaStar } from "react-icons/fa";
 import toast from "react-hot-toast";
 import api, { isTokenExpired } from "../api/axios";
 import socket from "../socket/socket";
 import LoadingSpinner from "../components/common/LoadingSpinner";
+import ReviewFormModal, {
+  resolveReviewImageUrl,
+} from "../components/ProductReviews/ReviewFormModal";
 import "../styles/OrderDetail.css";
 
 const getAuthConfig = () => {
@@ -108,12 +111,6 @@ const OrderDetail = () => {
 
   // Review Modal state (ONLY accessible for delivered orders)
   const [reviewModalItem, setReviewModalItem] = useState(null);
-  const [formRating, setFormRating] = useState(5);
-  const [hoverRating, setHoverRating] = useState(0);
-  const [formTitle, setFormTitle] = useState("");
-  const [formComment, setFormComment] = useState("");
-  const [submittingReview, setSubmittingReview] = useState(false);
-  const [reviewFormError, setReviewFormError] = useState("");
 
   // Cancel order modal state
   const [showCancelModal, setShowCancelModal] = useState(false);
@@ -204,92 +201,11 @@ const OrderDetail = () => {
       toast.error("Reviews can only be written for delivered orders.");
       return;
     }
-
-    const productId = (item.product?._id || item.product || "").toString();
-    const existing = userReviews[productId];
-
     setReviewModalItem(item);
-    if (existing) {
-      setFormRating(existing.rating || 5);
-      setFormTitle(existing.title || "");
-      setFormComment(existing.comment || "");
-    } else {
-      setFormRating(5);
-      setFormTitle("");
-      setFormComment("");
-    }
-    setHoverRating(0);
-    setReviewFormError("");
   };
 
   const handleCloseReviewModal = () => {
-    if (submittingReview) return;
     setReviewModalItem(null);
-    setReviewFormError("");
-  };
-
-  const handleSubmitReview = async (e) => {
-    e.preventDefault();
-    if (!reviewModalItem) return;
-
-    if (!formRating || formRating < 1 || formRating > 5) {
-      setReviewFormError("Please select a star rating between 1 and 5.");
-      return;
-    }
-
-    if (!formComment.trim()) {
-      setReviewFormError("Please write a few words about your experience.");
-      return;
-    }
-
-    const productId = (
-      reviewModalItem.product?._id ||
-      reviewModalItem.product ||
-      ""
-    ).toString();
-    const existing = userReviews[productId];
-
-    try {
-      setSubmittingReview(true);
-      setReviewFormError("");
-
-      if (existing && existing._id) {
-        // Update existing review
-        await api.put(
-          `/reviews/${existing._id}`,
-          {
-            rating: Number(formRating),
-            title: formTitle.trim(),
-            comment: formComment.trim(),
-          },
-          getAuthConfig()
-        );
-        toast.success("Review updated successfully!");
-      } else {
-        // Create new review
-        await api.post(
-          "/reviews",
-          {
-            productId,
-            rating: Number(formRating),
-            title: formTitle.trim(),
-            comment: formComment.trim(),
-          },
-          getAuthConfig()
-        );
-        toast.success("Review submitted successfully! Thank you for your feedback.");
-      }
-
-      setReviewModalItem(null);
-      await fetchUserReviews();
-    } catch (err) {
-      console.error("Submit Review Error:", err);
-      setReviewFormError(
-        err.response?.data?.message || "Failed to submit review. Please try again."
-      );
-    } finally {
-      setSubmittingReview(false);
-    }
   };
 
   // Cancel order handler
@@ -716,6 +632,24 @@ const OrderDetail = () => {
                               {RATING_DESCRIPTIONS[existingReview.rating] ||
                                 "Your Rating"}
                             </span>
+                            {existingReview.isVerifiedPurchase && (
+                              <span
+                                className="order-verified-purchase-badge"
+                                title="Verified Purchase"
+                              >
+                                ✓ Verified Purchase
+                              </span>
+                            )}
+                            {existingReview.moderationStatus === "rejected" && (
+                              <span className="order-review-status-badge rejected">
+                                Hidden by Moderator
+                              </span>
+                            )}
+                            {existingReview.moderationStatus === "pending" && (
+                              <span className="order-review-status-badge pending">
+                                Pending Approval
+                              </span>
+                            )}
                           </div>
                           {existingReview.title && (
                             <h5 className="review-headline">
@@ -725,6 +659,19 @@ const OrderDetail = () => {
                           <p className="review-comment-excerpt">
                             {existingReview.comment}
                           </p>
+                          {Array.isArray(existingReview.images) &&
+                            existingReview.images.length > 0 && (
+                              <div className="order-review-thumbs-row">
+                                {existingReview.images.map((imgUrl, idx) => (
+                                  <img
+                                    key={idx}
+                                    src={resolveReviewImageUrl(imgUrl)}
+                                    alt={`Review upload ${idx + 1}`}
+                                    className="order-review-thumb-img"
+                                  />
+                                ))}
+                              </div>
+                            )}
                           <button
                             type="button"
                             className="btn-edit-product-review"
@@ -759,130 +706,25 @@ const OrderDetail = () => {
       {/* =========================================================
           REVIEW WRITING MODAL (ONLY FOR DELIVERED ORDERS)
       ========================================================= */}
-      {reviewModalItem && (
-        <div className="order-detail-modal-backdrop" onClick={handleCloseReviewModal}>
-          <div
-            className="order-detail-review-modal"
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-          >
-            <div className="review-modal-header">
-              <div className="review-modal-title-group">
-                <h3>Rate & Review Product</h3>
-                <span className="review-modal-product-name">
-                  {reviewModalItem.name}
-                </span>
-              </div>
-              <button
-                type="button"
-                className="review-modal-close-btn"
-                onClick={handleCloseReviewModal}
-                disabled={submittingReview}
-              >
-                <FiX />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitReview} className="review-modal-body">
-              {reviewFormError && (
-                <div className="review-modal-error-alert">
-                  <FiAlertCircle />
-                  <span>{reviewFormError}</span>
-                </div>
-              )}
-
-              {/* Star Rating Picker */}
-              <div className="review-form-group">
-                <label className="review-form-label">
-                  Overall Rating <span className="req">*</span>
-                </label>
-                <div className="review-star-picker-row">
-                  {[1, 2, 3, 4, 5].map((star) => {
-                    const isFilled = (hoverRating || formRating) >= star;
-                    return (
-                      <button
-                        key={star}
-                        type="button"
-                        className="review-star-btn"
-                        onMouseEnter={() => setHoverRating(star)}
-                        onMouseLeave={() => setHoverRating(0)}
-                        onClick={() => setFormRating(star)}
-                        aria-label={`Rate ${star} star`}
-                      >
-                        {isFilled ? (
-                          <FaStar size={32} color="#ff9800" />
-                        ) : (
-                          <FaRegStar size={32} color="#d1d5db" />
-                        )}
-                      </button>
-                    );
-                  })}
-                  <span className="review-rating-verbal-tag">
-                    {RATING_DESCRIPTIONS[hoverRating || formRating] || ""}
-                  </span>
-                </div>
-              </div>
-
-              {/* Headline */}
-              <div className="review-form-group">
-                <label className="review-form-label" htmlFor="review-title">
-                  Review Headline <span className="optional">(optional)</span>
-                </label>
-                <input
-                  id="review-title"
-                  type="text"
-                  className="review-form-input"
-                  placeholder="e.g. Excellent fit, perfect for running"
-                  value={formTitle}
-                  onChange={(e) => setFormTitle(e.target.value)}
-                  maxLength={100}
-                  disabled={submittingReview}
-                />
-              </div>
-
-              {/* Comment */}
-              <div className="review-form-group">
-                <label className="review-form-label" htmlFor="review-comment">
-                  Detailed Review <span className="req">*</span>
-                </label>
-                <textarea
-                  id="review-comment"
-                  className="review-form-textarea"
-                  rows={4}
-                  placeholder="What did you like or dislike? How was the quality, fit, and comfort during exercise?"
-                  value={formComment}
-                  onChange={(e) => setFormComment(e.target.value)}
-                  maxLength={1000}
-                  required
-                  disabled={submittingReview}
-                />
-                <span className="review-char-count">
-                  {formComment.length} / 1000 characters
-                </span>
-              </div>
-
-              <div className="review-modal-actions">
-                <button
-                  type="button"
-                  className="btn-review-cancel"
-                  onClick={handleCloseReviewModal}
-                  disabled={submittingReview}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn-review-submit"
-                  disabled={submittingReview}
-                >
-                  {submittingReview ? "Submitting..." : "Submit Review"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ReviewFormModal
+        isOpen={Boolean(reviewModalItem)}
+        onClose={handleCloseReviewModal}
+        productId={
+          reviewModalItem
+            ? (reviewModalItem.product?._id || reviewModalItem.product || "").toString()
+            : ""
+        }
+        productName={reviewModalItem?.name || "Product"}
+        existingReview={
+          reviewModalItem
+            ? userReviews[
+                (reviewModalItem.product?._id || reviewModalItem.product || "").toString()
+              ] || null
+            : null
+        }
+        isVerifiedPurchase={true}
+        onSuccess={fetchUserReviews}
+      />
 
       {/* =========================================================
           CANCEL ORDER MODAL

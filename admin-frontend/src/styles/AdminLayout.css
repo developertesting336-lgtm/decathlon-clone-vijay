@@ -751,3 +751,31 @@
     padding: 12px 8px;
   }
 }
+
+
+/* Floating tooltip for collapsed icon-only sidebar */
+.sidebar-floating-tooltip {
+  position: fixed;
+  transform: translateY(-50%);
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 7px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 9999;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+}
+
+.sidebar-floating-tooltip::before {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-width: 5px 5px 5px 0;
+  border-style: solid;
+  border-color: transparent #0f172a transparent transparent;
+}

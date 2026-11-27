@@ -9,23 +9,51 @@ import {
   getActivePublicOffers,
 } from "../controllers/offerController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
-import adminMiddleware from "../middleware/adminMiddleware.js";
+import { requirePermission } from "../middleware/adminMiddleware.js";
+import {
+  cacheResponse,
+  invalidateCacheOnSuccess,
+} from "../middleware/cacheMiddleware.js";
 
 const router = express.Router();
 
 /* =====================================================
    PUBLIC ROUTES
 ===================================================== */
-router.get("/active", getActivePublicOffers);
+router.get("/active", cacheResponse("offers", 300), getActivePublicOffers);
 
 /* =====================================================
-   ADMIN ROUTES (Protected by authMiddleware & adminMiddleware)
+   ADMIN ROUTES (Protected by authMiddleware & RBAC)
 ===================================================== */
-router.get("/admin", authMiddleware, adminMiddleware, getAdminOffers);
-router.post("/admin", authMiddleware, adminMiddleware, createOffer);
-router.get("/admin/:id", authMiddleware, adminMiddleware, getOfferById);
-router.put("/admin/:id", authMiddleware, adminMiddleware, updateOffer);
-router.patch("/admin/:id/toggle", authMiddleware, adminMiddleware, toggleOfferStatus);
-router.delete("/admin/:id", authMiddleware, adminMiddleware, deleteOffer);
+router.get("/admin", authMiddleware, requirePermission("offers", "view"), getAdminOffers);
+router.post(
+  "/admin",
+  authMiddleware,
+  requirePermission("offers", "create"),
+  invalidateCacheOnSuccess("offers", "products"),
+  createOffer
+);
+router.get("/admin/:id", authMiddleware, requirePermission("offers", "view"), getOfferById);
+router.put(
+  "/admin/:id",
+  authMiddleware,
+  requirePermission("offers", "edit"),
+  invalidateCacheOnSuccess("offers", "products"),
+  updateOffer
+);
+router.patch(
+  "/admin/:id/toggle",
+  authMiddleware,
+  requirePermission("offers", "edit"),
+  invalidateCacheOnSuccess("offers", "products"),
+  toggleOfferStatus
+);
+router.delete(
+  "/admin/:id",
+  authMiddleware,
+  requirePermission("offers", "delete"),
+  invalidateCacheOnSuccess("offers", "products"),
+  deleteOffer
+);
 
 export default router;

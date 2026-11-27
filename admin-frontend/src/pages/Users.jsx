@@ -17,6 +17,7 @@ import {
 import toast from "react-hot-toast";
 
 import api from "../api/axios";
+import { ADMIN_STAFF_ROLES, ROLE_LABELS } from "../utils/rbac";
 import "../styles/Users.css";
 
 const USERS_PER_PAGE = 20;
@@ -260,9 +261,24 @@ const Users = () => {
                               {user.name?.charAt(0)?.toUpperCase() || "U"}
                             </div>
                             <div className="user-name-cell">
-                              <strong>{user.name || (user.role === "admin" ? "Admin" : "Customer")}</strong>
-                              <span className={`user-badge ${user.role === "admin" ? "badge-admin" : "badge-customer"}`}>
-                                {user.role === "admin" ? "Admin" : "Customer"}
+                              <strong>
+                                {user.name ||
+                                  (ADMIN_STAFF_ROLES.includes(user.role)
+                                    ? ROLE_LABELS[user.role] || "Staff"
+                                    : "Customer")}
+                              </strong>
+                              <span
+                                className={`user-badge ${
+                                  user.role === "admin"
+                                    ? "badge-admin"
+                                    : ADMIN_STAFF_ROLES.includes(user.role)
+                                    ? `badge-staff badge-role-${user.role}`
+                                    : "badge-customer"
+                                }`}
+                              >
+                                {ADMIN_STAFF_ROLES.includes(user.role)
+                                  ? ROLE_LABELS[user.role] || user.role
+                                  : "Customer"}
                               </span>
                             </div>
                           </div>
@@ -411,7 +427,7 @@ const Users = () => {
       <h2>{selectedUser.name}</h2>
 
       <span className="user-role">
-        {selectedUser.role || "user"}
+        {ROLE_LABELS[selectedUser.role] || selectedUser.role || "Customer"}
       </span>
 
       <div className="user-details">
@@ -444,7 +460,7 @@ const Users = () => {
           <span>Role</span>
 
           <strong className="user-role-value">
-            {selectedUser.role || "user"}
+            {ROLE_LABELS[selectedUser.role] || selectedUser.role || "Customer"}
           </strong>
         </div>
 

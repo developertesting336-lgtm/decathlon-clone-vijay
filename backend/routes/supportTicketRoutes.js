@@ -12,7 +12,7 @@ import {
   respondToTicket,
 } from "../controllers/supportTicketController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
-import adminMiddleware from "../middleware/adminMiddleware.js";
+import { requirePermission } from "../middleware/adminMiddleware.js";
 
 const router = express.Router();
 
@@ -41,11 +41,11 @@ ADMIN TICKET ROUTES
 Mounted at: /api/support/tickets/admin/... (and also via supportRoutes)
 ==================================================
 */
-router.get("/admin/all", authMiddleware, adminMiddleware, getAdminTickets);
-router.get("/admin/stats", authMiddleware, adminMiddleware, getAdminTicketStats);
-router.get("/admin/:ticketId", authMiddleware, adminMiddleware, getAdminTicketById);
-router.patch("/admin/:ticketId/status", authMiddleware, adminMiddleware, updateTicketStatus);
-router.patch("/admin/:ticketId/priority", authMiddleware, adminMiddleware, updateTicketPriority);
-router.patch("/admin/:ticketId/respond", authMiddleware, adminMiddleware, respondToTicket);
+router.get("/admin/all", authMiddleware, requirePermission("support", "view"), getAdminTickets);
+router.get("/admin/stats", authMiddleware, requirePermission("support", "view"), getAdminTicketStats);
+router.get("/admin/:ticketId", authMiddleware, requirePermission("support", "view"), getAdminTicketById);
+router.patch("/admin/:ticketId/status", authMiddleware, requirePermission("support", "manage"), updateTicketStatus);
+router.patch("/admin/:ticketId/priority", authMiddleware, requirePermission("support", "manage"), updateTicketPriority);
+router.patch("/admin/:ticketId/respond", authMiddleware, requirePermission("support", "reply"), respondToTicket);
 
 export default router;

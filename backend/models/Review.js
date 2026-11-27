@@ -36,6 +36,57 @@ const reviewSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    verifiedOrder: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Order",
+      default: null,
+    },
+    images: {
+      type: [String],
+      default: [],
+      validate: {
+        validator: (arr) => Array.isArray(arr) && arr.length <= 5,
+        message: "You can upload up to 5 photos per review",
+      },
+    },
+    moderationStatus: {
+      type: String,
+      enum: ["pending", "approved", "rejected"],
+      default: "approved",
+      index: true,
+    },
+    moderationNote: {
+      type: String,
+      trim: true,
+      default: "",
+      maxlength: [500, "Moderation note cannot exceed 500 characters"],
+    },
+    moderatedAt: {
+      type: Date,
+      default: null,
+    },
+    moderatedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    adminReply: {
+      message: {
+        type: String,
+        trim: true,
+        default: "",
+        maxlength: [1000, "Admin reply cannot exceed 1000 characters"],
+      },
+      repliedAt: {
+        type: Date,
+        default: null,
+      },
+      repliedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        default: null,
+      },
+    },
   },
   {
     timestamps: true,

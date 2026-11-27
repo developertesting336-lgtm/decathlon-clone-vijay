@@ -9,9 +9,14 @@ import {
   FiCheckCircle,
   FiAlertCircle,
   FiMessageSquare,
+  FiCamera,
+  FiX,
+  FiChevronLeft,
+  FiChevronRight,
 } from "react-icons/fi";
 import toast from "react-hot-toast";
 import api, { isTokenExpired } from "../../api/axios";
+import { resolveReviewImageUrl } from "./ReviewFormModal";
 import "./ProductReviews.css";
 
 // Dynamic Star Rating Display Helper
@@ -52,8 +57,18 @@ const ProductReviews = ({ productId, product, onRatingUpdate }) => {
   const [reviewToDelete, setReviewToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Star filter state
+  // Filter states
   const [selectedFilter, setSelectedFilter] = useState("all");
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [withPhotosOnly, setWithPhotosOnly] = useState(false);
+
+  // Backend-computed summary counts
+  const [verifiedCount, setVerifiedCount] = useState(0);
+  const [photoCount, setPhotoCount] = useState(0);
+  const [ratingBreakdown, setRatingBreakdown] = useState(null);
+
+  // Photo lightbox state
+  const [lightbox, setLightbox] = useState({ images: [], index: 0 });
 
   // Load current user from localStorage & listen for auth changes
   const loadUser = useCallback(() => {
@@ -97,6 +112,19 @@ const ProductReviews = ({ productId, product, onRatingUpdate }) => {
       setReviews(fetchedReviews);
       setAverageRating(avg);
       setReviewCount(count);
+      setVerifiedCount(
+        data.verifiedCount !== undefined
+          ? Number(data.verifiedCount)
+          : fetchedReviews.filter((r) => r.isVerifiedPurchase).length
+      );
+      setPhotoCount(
+        data.photoCount !== undefined
+          ? Number(data.photoCount)
+          : fetchedReviews.filter((r) => Array.isArray(r.images) && r.images.length > 0).length
+      );
+      if (data.ratingBreakdown) {
+        setRatingBreakdown(data.ratingBreakdown);
+      }
 
       // Notify parent component if rating changed
       if (onRatingUpdate && typeof onRatingUpdate === "function") {
@@ -146,17 +174,27 @@ const ProductReviews = ({ productId, product, onRatingUpdate }) => {
     }
   };
 
-  // Calculate rating distribution breakdown from reviews
+  // Calculate rating distribution breakdown from backend summary or reviews
+  const totalForBreakdown =
+    ratingBreakdown
+      ? Object.values(ratingBreakdown).reduce((sum, n) => sum + Number(n || 0), 0)
+      : reviews.length;
+
   const distribution = [5, 4, 3, 2, 1].map((star) => {
-    const count = reviews.filter((r) => Math.round(Number(r.rating)) === star).length;
-    const percentage = reviews.length > 0 ? Math.round((count / reviews.length) * 100) : 0;
+    const count = ratingBreakdown
+      ? Number(ratingBreakdown[star] || 0)
+      : reviews.filter((r) => Math.round(Number(r.rating)) === star).length;
+    const percentage =
+      totalForBreakdown > 0 ? Math.round((count / totalForBreakdown) * 100) : 0;
     return { star, count, percentage };
   });
 
-  const positiveReviewsCount = reviews.filter((r) => Number(r.rating) >= 4).length;
+  const positiveReviewsCount = ratingBreakdown
+    ? Number(ratingBreakdown[5] || 0) + Number(ratingBreakdown[4] || 0)
+    : reviews.filter((r) => Number(r.rating) >= 4).length;
   const recommendPercent =
-    reviews.length > 0
-      ? Math.round((positiveReviewsCount / reviews.length) * 100)
+    totalForBreakdown > 0
+      ? Math.round((positiveReviewsCount / totalForBreakdown) * 100)
       : Math.round(((averageRating >= 4 ? averageRating / 5 : 0.8) * 100));
 
   // Format date helper
@@ -175,10 +213,21 @@ const ProductReviews = ({ productId, product, onRatingUpdate }) => {
   };
 
   // Filtered reviews
-  const filteredReviews =
-    selectedFilter === "all"
-      ? reviews
-      : reviews.filter((r) => Math.round(Number(r.rating)) === Number(selectedFilter));
+  const filteredReviews = reviews.filter((r) => {
+    if (
+      selectedFilter !== "all" &&
+      Math.round(Number(r.rating)) !== Number(selectedFilter)
+    ) {
+      return false;
+    }
+    if (verifiedOnly && !r.isVerifiedPurchase) {
+      return false;
+    }
+    if (withPhotosOnly && (!Array.isArray(r.images) || r.images.length === 0)) {
+      return false;
+    }
+    return true;
+  });
 
   return (
     <section className="pdp-reviews-section-v2" id="customer-reviews">
@@ -299,7 +348,9 @@ const ProductReviews = ({ productId, product, onRatingUpdate }) => {
                 All ({reviews.length})
               </button>
               {[5, 4, 3, 2, 1].map((s) => {
-                const count = reviews.filter((r) => Math.round(Number(r.rating)) === s).length;
+                const count = ratingBreakdown
+                  ? Number(ratingBreakdown[s] || 0)
+                  : reviews.filter((r) => Math.round(Number(r.rating)) === s).length;
                 if (count === 0) return null;
                 return (
                   <button
@@ -312,6 +363,25 @@ const ProductReviews = ({ productId, product, onRatingUpdate }) => {
                   </button>
                 );
               })}
+              {verifiedCount > 0 && (
+                <button
+                  type="button"
+                  className={`pdp-filter-pill verified ${verifiedOnly ? "active" : ""}`}
+                  onClick={() => setVerifiedOnly((prev) => !prev)}
+                >
+                  ✓ Verified Purchase ({verifiedCount})
+                </button>
+              )}
+              {photoCount > 0 && (
+                <button
+                  type="button"
+                  className={`pdp-filter-pill photos ${withPhotosOnly ? "active" : ""}`}
+                  onClick={() => setWithPhotosOnly((prev) => !prev)}
+                >
+                  <FiCamera size={13} style={{ marginRight: 5 }} />
+                  With Photos ({photoCount})
+                </button>
+              )}
             </div>
           )}
 
@@ -328,11 +398,15 @@ const ProductReviews = ({ productId, product, onRatingUpdate }) => {
               </div>
             ) : filteredReviews.length === 0 ? (
               <div className="pdp-reviews-empty-filter">
-                <p>No {selectedFilter}-star reviews found.</p>
+                <p>No reviews match the selected filters.</p>
                 <button
                   type="button"
                   className="pdp-clear-filter-btn"
-                  onClick={() => setSelectedFilter("all")}
+                  onClick={() => {
+                    setSelectedFilter("all");
+                    setVerifiedOnly(false);
+                    setWithPhotosOnly(false);
+                  }}
                 >
                   Show all reviews
                 </button>
@@ -392,6 +466,41 @@ const ProductReviews = ({ productId, product, onRatingUpdate }) => {
 
                       {/* Review Comment */}
                       <p className="pdp-review-paragraph">{rev.comment}</p>
+
+                      {/* Official Admin Reply */}
+                      {rev.adminReply?.message && (
+                        <div className="pdp-review-admin-reply">
+                          <div className="pdp-review-admin-reply-header">
+                            <strong>Decathlon Response</strong>
+                            {rev.adminReply.repliedAt && (
+                              <span>{formatDate(rev.adminReply.repliedAt)}</span>
+                            )}
+                          </div>
+                          <p>{rev.adminReply.message}</p>
+                        </div>
+                      )}
+
+                      {/* Customer Uploaded Photos */}
+                      {Array.isArray(rev.images) && rev.images.length > 0 && (
+                        <div className="pdp-review-photos-grid">
+                          {rev.images.map((imgUrl, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              className="pdp-review-photo-thumb"
+                              onClick={() =>
+                                setLightbox({ images: rev.images, index: idx })
+                              }
+                              aria-label={`View customer photo ${idx + 1}`}
+                            >
+                              <img
+                                src={resolveReviewImageUrl(imgUrl)}
+                                alt={`Customer review upload ${idx + 1}`}
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </article>
                   );
                 })}
@@ -446,44 +555,67 @@ const ProductReviews = ({ productId, product, onRatingUpdate }) => {
       )}
 
       {/* =======================================================
-          DELETE CONFIRMATION MODAL
+          PHOTO LIGHTBOX MODAL
       ======================================================= */}
-      {reviewToDelete && (
+      {lightbox.images.length > 0 && (
         <div
-          className="pdp-review-modal-overlay"
-          onClick={() => !deleting && setReviewToDelete(null)}
+          className="pdp-review-lightbox-overlay"
+          onClick={() => setLightbox({ images: [], index: 0 })}
         >
           <div
-            className="pdp-confirm-modal-dialog"
+            className="pdp-review-lightbox-content"
             onClick={(e) => e.stopPropagation()}
-            role="alertdialog"
           >
-            <div className="pdp-confirm-icon-wrap">
-              <FiTrash2 size={24} color="#e53935" />
-            </div>
-            <h4>Delete Review?</h4>
-            <p>
-              Are you sure you want to permanently delete your review? This action cannot be
-              undone.
-            </p>
+            <button
+              type="button"
+              className="pdp-lightbox-close-btn"
+              onClick={() => setLightbox({ images: [], index: 0 })}
+              aria-label="Close photo viewer"
+            >
+              <FiX size={22} />
+            </button>
 
-            <div className="pdp-confirm-actions">
+            {lightbox.images.length > 1 && (
               <button
                 type="button"
-                className="pdp-modal-btn cancel"
-                onClick={() => setReviewToDelete(null)}
-                disabled={deleting}
+                className="pdp-lightbox-nav-btn prev"
+                onClick={() =>
+                  setLightbox((prev) => ({
+                    ...prev,
+                    index:
+                      (prev.index - 1 + prev.images.length) % prev.images.length,
+                  }))
+                }
+                aria-label="Previous photo"
               >
-                Keep Review
+                <FiChevronLeft size={26} />
               </button>
+            )}
+
+            <img
+              src={resolveReviewImageUrl(lightbox.images[lightbox.index])}
+              alt={`Customer review ${lightbox.index + 1}`}
+              className="pdp-lightbox-main-img"
+            />
+
+            {lightbox.images.length > 1 && (
               <button
                 type="button"
-                className="pdp-modal-btn delete-confirm"
-                onClick={handleConfirmDelete}
-                disabled={deleting}
+                className="pdp-lightbox-nav-btn next"
+                onClick={() =>
+                  setLightbox((prev) => ({
+                    ...prev,
+                    index: (prev.index + 1) % prev.images.length,
+                  }))
+                }
+                aria-label="Next photo"
               >
-                {deleting ? "Deleting..." : "Yes, Delete"}
+                <FiChevronRight size={26} />
               </button>
+            )}
+
+            <div className="pdp-lightbox-counter">
+              {lightbox.index + 1} / {lightbox.images.length}
             </div>
           </div>
         </div>

@@ -6,7 +6,7 @@ import {
   getAdminStockNotifications,
 } from "../controllers/stockNotificationController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
-import adminMiddleware from "../middleware/adminMiddleware.js";
+import { requirePermission } from "../middleware/adminMiddleware.js";
 
 const router = express.Router();
 
@@ -14,7 +14,7 @@ const router = express.Router();
 router.get(
   "/admin/all",
   authMiddleware,
-  adminMiddleware,
+  requirePermission("stockAlerts", "view"),
   getAdminStockNotifications,
 );
 

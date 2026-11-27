@@ -20,7 +20,7 @@ import {
 } from "../controllers/orderController.js";
 
 import authMiddleware from "../middleware/authMiddleware.js";
-import adminMiddleware from "../middleware/adminMiddleware.js";
+import { requirePermission } from "../middleware/adminMiddleware.js";
 
 const router = express.Router();
 
@@ -31,7 +31,7 @@ router.post("/", authMiddleware, createOrder);
 router.get("/my-orders", authMiddleware, getMyOrders);
 
 /* ADMIN - ALL ORDERS */
-router.get("/admin/all", authMiddleware, adminMiddleware, getAllOrders);
+router.get("/admin/all", authMiddleware, requirePermission("orders", "view"), getAllOrders);
 
 /* USER - CONFIRM COD */
 router.put("/:id/cod", authMiddleware, confirmCODOrder);
@@ -43,7 +43,7 @@ router.put("/:id/confirm-online", authMiddleware, confirmOnlineOrder);
 router.put(
   "/:id/payment-status",
   authMiddleware,
-  adminMiddleware,
+  requirePermission("orders", "refund"),
   updatePaymentStatus,
 );
 
@@ -57,7 +57,7 @@ router.post("/:id/return", authMiddleware, requestOrderReturn);
 router.put(
   "/:id/return-status",
   authMiddleware,
-  adminMiddleware,
+  requirePermission("orders", "updateStatus"),
   updateOrderReturnStatus,
 );
 
@@ -65,7 +65,7 @@ router.put(
 router.post(
   "/:id/process-return-refund",
   authMiddleware,
-  adminMiddleware,
+  requirePermission("orders", "refund"),
   processReturnRefund,
 );
 
@@ -76,12 +76,12 @@ router.post("/:id/exchange", authMiddleware, requestOrderExchange);
 router.put(
   "/:id/exchange-status",
   authMiddleware,
-  adminMiddleware,
+  requirePermission("orders", "updateStatus"),
   updateOrderExchangeStatus,
 );
 
 /* ADMIN - UPDATE ORDER STATUS */
-router.put("/:id/status", authMiddleware, adminMiddleware, updateOrderStatus);
+router.put("/:id/status", authMiddleware, requirePermission("orders", "updateStatus"), updateOrderStatus);
 
 /* USER / ADMIN - GET ORDER TRACKING */
 router.get("/:id/tracking", authMiddleware, getOrderTracking);
@@ -90,7 +90,7 @@ router.get("/:id/tracking", authMiddleware, getOrderTracking);
 router.put(
   "/:id/tracking",
   authMiddleware,
-  adminMiddleware,
+  requirePermission("orders", "updateStatus"),
   updateOrderTracking,
 );
 

@@ -8,11 +8,39 @@ const categorySchema = new mongoose.Schema(
       trim: true,
     },
 
+    slug: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: "",
+      index: true,
+    },
+
+    parentCategory: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Category",
+      default: null,
+    },
+
     subcategory: {
       type: String,
       trim: true,
       default: "",
     },
+
+    subcategories: [
+      {
+        type: String,
+        trim: true,
+      },
+    ],
+
+    tags: [
+      {
+        type: String,
+        trim: true,
+      },
+    ],
 
     image: {
       type: String,

@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-
 import {
   MdArrowBack,
   MdCloudUpload,
@@ -9,21 +8,29 @@ import {
   MdCheck,
   MdSearch,
 } from "react-icons/md";
-
 import toast from "react-hot-toast";
-
 import api from "../../api/axios";
+import RichTextEditor, { stripHtmlTags } from "./RichTextEditor";
+import BrandSelect from "./BrandSelect";
+import VariantMatrix, { buildVariantCombinations } from "./VariantMatrix";
+import {
+  ALLOWED_IMAGE_ACCEPT,
+  computeSyncedPricing,
+  validateAllowedProductImages,
+} from "./productFormHelpers";
 import "../../styles/AddProduct.css";
 
 const AddProduct = () => {
   const navigate = useNavigate();
 
   const [categories, setCategories] = useState([]);
+  const [brandOptions, setBrandOptions] = useState([]);
   const [selectedCategories, setSelectedCategories] = useState([]);
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
   const [categorySearchQuery, setCategorySearchQuery] = useState("");
   const categoryDropdownRef = useRef(null);
   const [images, setImages] = useState([]);
+  const [customSubcategoryMode, setCustomSubcategoryMode] = useState(false);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -48,14 +55,15 @@ const AddProduct = () => {
     discountPercent: "",
     subcategory: "",
     stock: "",
-    brand: "",
+    brand: "Decathlon",
     gender: "Unisex",
     size: "",
     color: "",
-    review: "",
+    status: "active",
     onSale: false,
   });
 
+  const [variants, setVariants] = useState([]);
   const [loading, setLoading] = useState(false);
   const [categoryLoading, setCategoryLoading] = useState(true);
 
@@ -69,42 +77,63 @@ const AddProduct = () => {
         if (Array.isArray(cat.subcategories)) {
           cat.subcategories.forEach((s) => {
             if (typeof s === "string" && s.trim()) subcatSet.add(s.trim());
-            else if (s && s.name && typeof s.name === "string" && s.name.trim()) subcatSet.add(s.name.trim());
+            else if (s && s.name && typeof s.name === "string" && s.name.trim()) {
+              subcatSet.add(s.name.trim());
+            }
           });
         }
         if (typeof cat.subcategory === "string" && cat.subcategory.trim()) {
-          const parts = cat.subcategory.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
-          parts.forEach((p) => subcatSet.add(p));
+          cat.subcategory
+            .split(/[,;\n]+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .forEach((p) => subcatSet.add(p));
         }
       }
     });
     return Array.from(subcatSet);
   }, [selectedCategories, categories]);
 
-  // ========================================
-  // GET CATEGORIES
-  // ========================================
-
+  // Reset subcategory when selected categories change and current subcategory is no longer valid
   useEffect(() => {
-    const fetchCategories = async () => {
-      try {
-        const response = await api.get("/categories");
+    if (
+      !customSubcategoryMode &&
+      formData.subcategory &&
+      availableSubcategories.length > 0 &&
+      !availableSubcategories.includes(formData.subcategory)
+    ) {
+      setFormData((prev) => ({ ...prev, subcategory: "" }));
+    }
+  }, [availableSubcategories, customSubcategoryMode, formData.subcategory]);
 
-        setCategories(response.data.categories || []);
+  // Load categories and existing brands
+  useEffect(() => {
+    const fetchInitialData = async () => {
+      try {
+        const [catRes, prodRes] = await Promise.all([
+          api.get("/categories"),
+          api.get("/products?admin=true&limit=500"),
+        ]);
+        setCategories(catRes.data.categories || []);
+        const prods = prodRes.data?.products || [];
+        const uniqueBrands = [
+          ...new Set(
+            prods.map((p) => (p.brand || "").trim()).filter(Boolean)
+          ),
+        ];
+        setBrandOptions(uniqueBrands);
       } catch (error) {
         toast.error(
-          error.response?.data?.message ||
-            "Failed to load categories"
+          error.response?.data?.message || "Failed to load categories"
         );
       } finally {
         setCategoryLoading(false);
       }
     };
 
-    fetchCategories();
+    fetchInitialData();
   }, []);
 
-  // CATEGORY TOGGLE
   const handleCategoryToggle = (catId) => {
     setSelectedCategories((prev) =>
       prev.includes(catId)
@@ -113,12 +142,33 @@ const AddProduct = () => {
     );
   };
 
-  // ========================================
-  // INPUT CHANGE
-  // ========================================
-
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
+
+    if (name === "price" || name === "discountPrice" || name === "discountPercent") {
+      setFormData((prev) => computeSyncedPricing(name, value, prev));
+      return;
+    }
+
+    if (name === "size" || name === "color") {
+      setFormData((prev) => {
+        const next = { ...prev, [name]: value };
+        const effective =
+          Number(next.discountPrice) > 0
+            ? Number(next.discountPrice)
+            : Number(next.price) || 0;
+        const nextVariants = buildVariantCombinations(
+          next.size,
+          next.color,
+          variants,
+          effective,
+          Number(next.stock) || 0
+        );
+        setVariants(nextVariants);
+        return next;
+      });
+      return;
+    }
 
     setFormData((prev) => ({
       ...prev,
@@ -126,62 +176,58 @@ const AddProduct = () => {
     }));
   };
 
-  // ========================================
-  // IMAGE SELECT
-  // ========================================
+  const handleVariantsChange = (updatedVariants) => {
+    setVariants(updatedVariants);
+    if (updatedVariants.length > 0) {
+      const totalStock = updatedVariants.reduce(
+        (sum, v) => sum + (Number(v.stock) || 0),
+        0
+      );
+      setFormData((prev) => ({ ...prev, stock: String(totalStock) }));
+    }
+  };
 
   const handleImageChange = (e) => {
-    const selectedFiles = Array.from(
-      e.target.files || []
-    );
-
-    if (selectedFiles.length === 0) {
-      return;
-    }
-
-    if (selectedFiles.length > 5) {
-      toast.error(
-        "You can upload maximum 5 images"
-      );
-
-      e.target.value = "";
-      return;
-    }
-
-    setImages(selectedFiles);
-
+    const selectedFiles = Array.from(e.target.files || []);
     e.target.value = "";
-  };
+    if (selectedFiles.length === 0) return;
 
-  // ========================================
-  // REMOVE IMAGE
-  // ========================================
+    const { valid, rejected } = validateAllowedProductImages(selectedFiles);
+    if (rejected.length > 0) {
+      toast.error(
+        `Only JPG, PNG, and WEBP images are allowed. Rejected: ${rejected.join(", ")}`
+      );
+    }
+    if (valid.length === 0) return;
+
+    if (valid.length > 5) {
+      toast.error("You can upload maximum 5 images");
+      return;
+    }
+
+    setImages(valid);
+  };
 
   const removeImage = (index) => {
-    setImages((prev) =>
-      prev.filter(
-        (_, imageIndex) =>
-          imageIndex !== index
-      )
-    );
-
+    setImages((prev) => prev.filter((_, imageIndex) => imageIndex !== index));
     toast.success("Image removed");
   };
-
-  // ========================================
-  // SUBMIT
-  // ========================================
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // Required fields
+    const hasDescription = Boolean(stripHtmlTags(formData.description));
+    const totalStockValue =
+      variants.length > 0
+        ? variants.reduce((sum, v) => sum + (Number(v.stock) || 0), 0)
+        : Number(formData.stock);
+
     if (
       !formData.name.trim() ||
-      !formData.description.trim() ||
+      !hasDescription ||
       !formData.price ||
       selectedCategories.length === 0 ||
-      !formData.stock
+      (variants.length === 0 && formData.stock === "")
     ) {
       toast.error(
         "Please fill all required fields and select at least 1 category"
@@ -189,50 +235,31 @@ const AddProduct = () => {
       return;
     }
 
-    // Price validation
     if (Number(formData.price) < 0) {
-      toast.error(
-        "Price cannot be negative"
-      );
+      toast.error("Price cannot be negative");
       return;
     }
 
-    // Discount validation
+    if (formData.discountPrice && Number(formData.discountPrice) < 0) {
+      toast.error("Discount price cannot be negative");
+      return;
+    }
+
     if (
       formData.discountPrice &&
-      Number(formData.discountPrice) < 0
+      Number(formData.discountPrice) > Number(formData.price)
     ) {
-      toast.error(
-        "Discount price cannot be negative"
-      );
+      toast.error("Discount price cannot be greater than price");
       return;
     }
 
-    // Discount should not exceed price
-    if (
-      formData.discountPrice &&
-      Number(formData.discountPrice) >
-        Number(formData.price)
-    ) {
-      toast.error(
-        "Discount price cannot be greater than price"
-      );
+    if (totalStockValue < 0 || Number.isNaN(totalStockValue)) {
+      toast.error("Stock cannot be negative");
       return;
     }
 
-    // Stock validation
-    if (Number(formData.stock) < 0) {
-      toast.error(
-        "Stock cannot be negative"
-      );
-      return;
-    }
-
-    // Image required
     if (images.length === 0) {
-      toast.error(
-        "Please select at least one product image"
-      );
+      toast.error("Please select at least one product image");
       return;
     }
 
@@ -240,158 +267,60 @@ const AddProduct = () => {
       setLoading(true);
 
       const data = new FormData();
-
-      data.append(
-        "name",
-        formData.name.trim()
-      );
-
-      data.append(
-        "description",
-        formData.description.trim()
-      );
-
-      data.append(
-        "price",
-        formData.price
-      );
-
-      data.append(
-        "discountPrice",
-        formData.discountPrice || 0
-      );
+      data.append("name", formData.name.trim());
+      data.append("description", formData.description.trim());
+      data.append("price", formData.price);
+      data.append("discountPrice", formData.discountPrice || 0);
+      data.append("discountPercent", formData.discountPercent || 0);
 
       selectedCategories.forEach((catId) => {
         data.append("categories", catId);
       });
       data.append("category", selectedCategories[0]);
-
       data.append(
         "subcategory",
         formData.subcategory ? formData.subcategory.trim() : ""
       );
-
-      data.append(
-        "stock",
-        formData.stock
-      );
-
-      data.append(
-        "brand",
-        formData.brand.trim()
-      );
-
-      data.append(
-        "gender",
-        formData.gender || "Unisex"
-      );
-
-      // ========================================
-      // SIZE
-      // ========================================
+      data.append("stock", String(totalStockValue));
+      data.append("brand", (formData.brand || "Decathlon").trim());
+      data.append("gender", formData.gender || "Unisex");
+      data.append("status", formData.status || "active");
+      data.append("isActive", String(formData.status === "active"));
+      data.append("onSale", formData.onSale);
 
       if (formData.size.trim()) {
         formData.size
           .split(",")
           .map((item) => item.trim())
           .filter(Boolean)
-          .forEach((item) => {
-            data.append(
-              "size",
-              item
-            );
-          });
+          .forEach((item) => data.append("size", item));
       }
-
-      // ========================================
-      // COLOR
-      // ========================================
 
       if (formData.color.trim()) {
         formData.color
           .split(",")
           .map((item) => item.trim())
           .filter(Boolean)
-          .forEach((item) => {
-            data.append(
-              "color",
-              item
-            );
-          });
+          .forEach((item) => data.append("color", item));
       }
 
-      // ========================================
-      // IMAGES
-      // ========================================
+      if (variants.length > 0) {
+        data.append("variants", JSON.stringify(variants));
+      }
 
       images.forEach((image) => {
-        data.append(
-          "images",
-          image
-        );
+        data.append("images", image);
       });
 
-      // ========================================
-      // DISCOUNT PERCENT, REVIEW, ON SALE
-      // ========================================
+      await api.post("/products", data);
+      toast.success("Product added successfully");
 
-      data.append(
-        "discountPercent",
-        formData.discountPercent || 0
-      );
-
-      data.append(
-        "review",
-        formData.review || 0
-      );
-
-      data.append(
-        "onSale",
-        formData.onSale
-      );
-
-      // ========================================
-      // API REQUEST
-      // ========================================
-
-      await api.post(
-        "/products",
-        data
-      );
-
-      toast.success(
-        "Product added successfully"
-      );
-
-      // Reset form
-      setFormData({
-        name: "",
-        description: "",
-        price: "",
-        discountPrice: "",
-        discountPercent: "",
-        category: "",
-        subcategory: "",
-        stock: "",
-        brand: "",
-        gender: "Unisex",
-        size: "",
-        color: "",
-        review: "",
-        onSale: false,
-      });
-
-      setImages([]);
-
-      // Redirect
       setTimeout(() => {
         navigate("/products");
-      }, 1000);
-
+      }, 800);
     } catch (error) {
       toast.error(
-        error.response?.data?.message ||
-          "Failed to add product"
+        error.response?.data?.message || "Failed to add product"
       );
     } finally {
       setLoading(false);
@@ -400,17 +329,11 @@ const AddProduct = () => {
 
   return (
     <div className="add-product-page">
-
-      {/* HEADER */}
-
       <div className="add-product-header">
-
         <button
           type="button"
           className="back-btn"
-          onClick={() =>
-            navigate("/products")
-          }
+          onClick={() => navigate("/products")}
         >
           <MdArrowBack />
           Back
@@ -418,41 +341,20 @@ const AddProduct = () => {
 
         <div>
           <h1>Add Product</h1>
-
-          <p>
-            Create a new product
-          </p>
+          <p>Create a new product</p>
         </div>
-
       </div>
 
-      {/* FORM */}
-
-      <form
-        className="add-product-form"
-        onSubmit={handleSubmit}
-      >
-
-        {/* BASIC INFORMATION */}
-
+      <form className="add-product-form" onSubmit={handleSubmit}>
         <section className="form-section">
-
           <div className="section-title">
-            <h2>
-              Basic Information
-            </h2>
+            <h2>Basic Information</h2>
           </div>
 
           <div className="form-grid">
-
             {/* PRODUCT NAME */}
-
             <div className="form-group full-width">
-
-              <label>
-                Product Name *
-              </label>
-
+              <label>Product Name *</label>
               <input
                 type="text"
                 name="name"
@@ -460,35 +362,23 @@ const AddProduct = () => {
                 onChange={handleChange}
                 placeholder="Enter product name"
               />
-
             </div>
 
-            {/* DESCRIPTION */}
-
+            {/* RICH TEXT DESCRIPTION */}
             <div className="form-group full-width">
-
-              <label>
-                Description *
-              </label>
-
-              <textarea
-                name="description"
+              <label>Description *</label>
+              <RichTextEditor
                 value={formData.description}
-                onChange={handleChange}
-                placeholder="Enter product description"
-                rows="5"
+                onChange={(html) =>
+                  setFormData((prev) => ({ ...prev, description: html }))
+                }
+                placeholder="Enter formatted product description, features, and links..."
               />
-
             </div>
 
-            {/* PRICE */}
-
+            {/* PRICE, DISCOUNT PRICE & DISCOUNT % (SYNCED) */}
             <div className="form-group">
-
-              <label>
-                Price *
-              </label>
-
+              <label>Price (₹) *</label>
               <input
                 type="number"
                 name="price"
@@ -497,64 +387,106 @@ const AddProduct = () => {
                 placeholder="1999"
                 min="0"
               />
-
             </div>
 
-            {/* DISCOUNT PRICE */}
+            <div className="form-group">
+              <label>Discount (%)</label>
+              <input
+                type="number"
+                name="discountPercent"
+                value={formData.discountPercent}
+                onChange={handleChange}
+                placeholder="e.g. 20"
+                min="0"
+                max="100"
+              />
+              <small>Auto-calculates Discount Price from Price</small>
+            </div>
 
             <div className="form-group">
-
-              <label>
-                Discount Price
-              </label>
-
+              <label>Discount Price (₹)</label>
               <input
                 type="number"
                 name="discountPrice"
                 value={formData.discountPrice}
                 onChange={handleChange}
-                placeholder="1499"
+                placeholder="1599.20"
                 min="0"
+                step="0.01"
               />
+              <small>Auto-calculates Discount (%) from Price</small>
+            </div>
 
+            {/* PRODUCT STATUS */}
+            <div className="form-group">
+              <label>Product Status</label>
+              <select
+                name="status"
+                value={formData.status}
+                onChange={handleChange}
+                className="gender-select"
+              >
+                <option value="active">Active (Live in Store)</option>
+                <option value="draft">Draft (Hidden from Store)</option>
+                <option value="archived">Archived</option>
+              </select>
             </div>
 
             {/* CATEGORIES (MULTI-SELECT DROPDOWN) */}
-
             <div className="form-group full-width" ref={categoryDropdownRef}>
-
-              <label>
-                Categories * (Select one or more)
-              </label>
-
-              <div className={`multiselect-container ${categoryDropdownOpen ? "open" : ""}`}>
+              <label>Categories * (Select one or more)</label>
+              <div
+                className={`multiselect-container ${
+                  categoryDropdownOpen ? "open" : ""
+                }`}
+              >
                 <div
                   className="multiselect-box"
-                  onClick={() => !categoryLoading && setCategoryDropdownOpen(!categoryDropdownOpen)}
+                  onClick={() =>
+                    !categoryLoading &&
+                    setCategoryDropdownOpen(!categoryDropdownOpen)
+                  }
                   tabIndex={0}
                 >
                   <div className="multiselect-text">
                     {categoryLoading ? (
-                      <span className="multiselect-placeholder">Loading categories...</span>
+                      <span className="multiselect-placeholder">
+                        Loading categories...
+                      </span>
                     ) : selectedCategories.length === 0 ? (
-                      <span className="multiselect-placeholder">Select Categories</span>
+                      <span className="multiselect-placeholder">
+                        Select Categories
+                      </span>
                     ) : selectedCategories.length === 1 ? (
                       <span className="multiselect-value">
-                        {categories.find((c) => c._id === selectedCategories[0])?.name || "Selected Category"}
+                        {categories.find((c) => c._id === selectedCategories[0])
+                          ?.name || "Selected Category"}
                       </span>
                     ) : (
                       <span className="multiselect-value">
-                        {categories.find((c) => c._id === selectedCategories[0])?.name}{" "}
-                        <span className="multiselect-badge">+{selectedCategories.length - 1} more</span>
+                        {
+                          categories.find((c) => c._id === selectedCategories[0])
+                            ?.name
+                        }{" "}
+                        <span className="multiselect-badge">
+                          +{selectedCategories.length - 1} more
+                        </span>
                       </span>
                     )}
                   </div>
-                  <MdKeyboardArrowDown className={`multiselect-arrow ${categoryDropdownOpen ? "rotate" : ""}`} />
+                  <MdKeyboardArrowDown
+                    className={`multiselect-arrow ${
+                      categoryDropdownOpen ? "rotate" : ""
+                    }`}
+                  />
                 </div>
 
                 {categoryDropdownOpen && (
                   <div className="multiselect-dropdown">
-                    <div className="multiselect-search-box" onClick={(e) => e.stopPropagation()}>
+                    <div
+                      className="multiselect-search-box"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <MdSearch className="multiselect-search-icon" />
                       <input
                         type="text"
@@ -564,7 +496,9 @@ const AddProduct = () => {
                       />
                     </div>
                     {categories.length === 0 ? (
-                      <div className="multiselect-empty">No categories available</div>
+                      <div className="multiselect-empty">
+                        No categories available
+                      </div>
                     ) : (
                       <div className="multiselect-options">
                         {categories
@@ -574,81 +508,90 @@ const AddProduct = () => {
                               .includes(categorySearchQuery.toLowerCase())
                           )
                           .map((cat) => {
-                            const isSelected = selectedCategories.includes(cat._id);
+                            const isSelected = selectedCategories.includes(
+                              cat._id
+                            );
                             return (
                               <div
                                 key={cat._id}
-                                className={`multiselect-option ${isSelected ? "selected" : ""}`}
+                                className={`multiselect-option ${
+                                  isSelected ? "selected" : ""
+                                }`}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   handleCategoryToggle(cat._id);
                                 }}
                               >
-                                <div className={`multiselect-checkbox ${isSelected ? "checked" : ""}`}>
+                                <div
+                                  className={`multiselect-checkbox ${
+                                    isSelected ? "checked" : ""
+                                  }`}
+                                >
                                   {isSelected && <MdCheck />}
                                 </div>
-                                <span className="multiselect-option-label">{cat.name}</span>
+                                <span className="multiselect-option-label">
+                                  {cat.name}
+                                </span>
                               </div>
                             );
                           })}
-                        {categories.filter((cat) =>
-                          cat.name
-                            .toLowerCase()
-                            .includes(categorySearchQuery.toLowerCase())
-                        ).length === 0 && (
-                          <div className="multiselect-empty">No matching categories found</div>
-                        )}
                       </div>
                     )}
                   </div>
                 )}
               </div>
-
             </div>
 
-            {/* SUBCATEGORY */}
+            {/* DEPENDENT SUBCATEGORY DROPDOWN */}
             <div className="form-group full-width">
-              <label>
-                Subcategory
-              </label>
+              <label>Subcategory</label>
+              <select
+                className="gender-select"
+                value={customSubcategoryMode ? "__custom__" : formData.subcategory}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === "__custom__") {
+                    setCustomSubcategoryMode(true);
+                    setFormData((prev) => ({ ...prev, subcategory: "" }));
+                  } else {
+                    setCustomSubcategoryMode(false);
+                    setFormData((prev) => ({ ...prev, subcategory: val }));
+                  }
+                }}
+                disabled={selectedCategories.length === 0}
+              >
+                <option value="">
+                  {selectedCategories.length === 0
+                    ? "Select a category first..."
+                    : "Select Subcategory (optional)"}
+                </option>
+                {availableSubcategories.map((sub) => (
+                  <option key={sub} value={sub}>
+                    {sub}
+                  </option>
+                ))}
+                {selectedCategories.length > 0 && (
+                  <option value="__custom__">+ Enter custom subcategory</option>
+                )}
+              </select>
 
-              <input
-                type="text"
-                name="subcategory"
-                value={formData.subcategory}
-                onChange={handleChange}
-                placeholder="Enter subcategory name (or select suggestion)"
-                list="subcategory-suggestions"
-                autoComplete="off"
-              />
-
-              {availableSubcategories.length > 0 && (
-                <datalist id="subcategory-suggestions">
-                  {availableSubcategories.map((sub) => (
-                    <option key={sub} value={sub} />
-                  ))}
-                </datalist>
+              {customSubcategoryMode && (
+                <input
+                  type="text"
+                  name="subcategory"
+                  value={formData.subcategory}
+                  onChange={handleChange}
+                  placeholder="Enter custom subcategory name"
+                  style={{ marginTop: 8 }}
+                />
               )}
-
-              {availableSubcategories.length > 0 ? (
-                <small>
-                  Suggestions for selected category: {availableSubcategories.join(", ")}
-                </small>
-              ) : selectedCategories.length > 0 ? (
-                <small>
-                  Type any subcategory name for the selected category.
-                </small>
-              ) : null}
             </div>
 
             {/* STOCK */}
-
             <div className="form-group">
-
               <label>
-                Stock *
+                {variants.length > 0 ? "Total Stock (Auto-computed)" : "Stock *"}
               </label>
-
               <input
                 type="number"
                 name="stock"
@@ -656,36 +599,28 @@ const AddProduct = () => {
                 onChange={handleChange}
                 placeholder="50"
                 min="0"
+                readOnly={variants.length > 0}
               />
-
+              {variants.length > 0 && (
+                <small>Calculated automatically from variant stocks below</small>
+              )}
             </div>
 
-            {/* BRAND */}
-
+            {/* SEARCHABLE BRAND DROPDOWN */}
             <div className="form-group">
-
-              <label>
-                Brand
-              </label>
-
-              <input
-                type="text"
-                name="brand"
+              <label>Brand</label>
+              <BrandSelect
                 value={formData.brand}
-                onChange={handleChange}
-                placeholder="Kalenji"
+                options={brandOptions}
+                onChange={(brand) =>
+                  setFormData((prev) => ({ ...prev, brand }))
+                }
               />
-
             </div>
 
             {/* GENDER */}
-
             <div className="form-group">
-
-              <label>
-                Gender
-              </label>
-
+              <label>Gender</label>
               <select
                 name="gender"
                 value={formData.gender}
@@ -697,110 +632,11 @@ const AddProduct = () => {
                 <option value="Kids">Kids</option>
                 <option value="Unisex">Unisex</option>
               </select>
-
-            </div>
-
-            {/* SIZE */}
-
-            <div className="form-group">
-
-              <label>
-                Size
-              </label>
-
-              <input
-                type="text"
-                name="size"
-                value={formData.size}
-                onChange={handleChange}
-                placeholder="6, 7, 8, 9"
-              />
-
-              <small>
-                Enter sizes separated by commas
-              </small>
-
-            </div>
-
-            {/* COLOR */}
-
-            <div className="form-group full-width">
-
-              <label>
-                Color
-              </label>
-
-              <input
-                type="text"
-                name="color"
-                value={formData.color}
-                onChange={handleChange}
-                placeholder="Black, Blue"
-              />
-
-              <small>
-                Enter colors separated by commas
-              </small>
-
-            </div>
-
-            {/* DISCOUNT PERCENT */}
-
-            <div className="form-group">
-
-              <label>
-                Discount (%)
-              </label>
-
-              <input
-                type="number"
-                name="discountPercent"
-                value={formData.discountPercent}
-                onChange={handleChange}
-                placeholder="e.g. 20"
-                min="0"
-                max="100"
-              />
-
-              <small>
-                Enter discount percentage (0–100)
-              </small>
-
-            </div>
-
-            {/* REVIEW */}
-
-            <div className="form-group">
-
-              <label>
-                Review (Rating)
-              </label>
-
-              <input
-                type="number"
-                name="review"
-                value={formData.review}
-                onChange={handleChange}
-                placeholder="e.g. 4.5"
-                min="0"
-                max="5"
-                step="0.1"
-              />
-
-              <small>
-                Enter rating between 0 and 5
-              </small>
-
             </div>
 
             {/* ON SALE */}
-
             <div className="form-group">
-
-              <label>
-                On Sale
-              </label>
-
+              <label>On Sale</label>
               <div className="sale-toggle">
                 <label className="toggle-switch">
                   <input
@@ -815,103 +651,91 @@ const AddProduct = () => {
                   {formData.onSale ? "Yes" : "No"}
                 </span>
               </div>
-
             </div>
 
-          </div>
+            {/* SIZE & COLOR -> VARIANT MATRIX */}
+            <div className="form-group">
+              <label>Sizes (for Variants)</label>
+              <input
+                type="text"
+                name="size"
+                value={formData.size}
+                onChange={handleChange}
+                placeholder="6, 7, 8, 9"
+              />
+              <small>Separate sizes with commas to generate variants</small>
+            </div>
 
+            <div className="form-group">
+              <label>Colors (for Variants)</label>
+              <input
+                type="text"
+                name="color"
+                value={formData.color}
+                onChange={handleChange}
+                placeholder="Black, Blue"
+              />
+              <small>Separate colors with commas to generate variants</small>
+            </div>
+
+            {variants.length > 0 && (
+              <div className="form-group full-width">
+                <VariantMatrix
+                  variants={variants}
+                  onChange={handleVariantsChange}
+                />
+              </div>
+            )}
+          </div>
         </section>
 
-        {/* PRODUCT IMAGES */}
-
+        {/* PRODUCT IMAGES (JPG, PNG, WEBP ONLY) */}
         <section className="form-section">
-
           <div className="section-title">
-
-            <h2>
-              Product Images
-            </h2>
-
-            <span>
-              Maximum 5 images
-            </span>
-
+            <h2>Product Images</h2>
+            <span>Maximum 5 images</span>
           </div>
 
           <label className="upload-box">
-
             <input
               type="file"
-              accept="image/*"
+              accept={ALLOWED_IMAGE_ACCEPT}
               multiple
-              onChange={
-                handleImageChange
-              }
+              onChange={handleImageChange}
               hidden
             />
-
             <MdCloudUpload />
-
-            <strong>
-              Upload Product Images
-            </strong>
-
-            <span>
-              All image types supported (JPG, PNG, WEBP, SVG, AVIF, GIF, etc.)
-            </span>
-
+            <strong>Upload Product Images</strong>
+            <span>Strictly JPG, PNG, or WEBP supported (max 5 images)</span>
           </label>
 
           {images.length > 0 && (
-
             <div className="image-preview-grid">
-
-              {images.map(
-                (image, index) => (
-
-                  <div
-                    className="image-preview"
-                    key={`${image.name}-${index}`}
+              {images.map((image, index) => (
+                <div className="image-preview" key={`${image.name}-${index}`}>
+                  <img
+                    src={URL.createObjectURL(image)}
+                    alt={`Preview ${index + 1}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeImage(index)}
+                    title="Remove image"
                   >
-
-                    <img
-                      src={URL.createObjectURL(
-                        image
-                      )}
-                      alt={`Preview ${index + 1}`}
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        removeImage(index)
-                      }
-                      title="Remove image"
-                    >
-                      <MdDelete />
-                    </button>
-
-                  </div>
-
-                )
-              )}
-
+                    <MdDelete />
+                  </button>
+                </div>
+              ))}
             </div>
-
           )}
-
         </section>
 
         {/* ACTIONS */}
-
         <div className="form-actions">
-
           <button
             type="button"
             className="cancel-product-btn"
-            onClick={() =>
-              navigate("/products")
-            }
+            onClick={() => navigate("/products")}
             disabled={loading}
           >
             Cancel
@@ -922,15 +746,10 @@ const AddProduct = () => {
             className="save-product-btn"
             disabled={loading}
           >
-            {loading
-              ? "Saving..."
-              : "Save Product"}
+            {loading ? "Saving..." : "Save Product"}
           </button>
-
         </div>
-
       </form>
-
     </div>
   );
 };

@@ -242,6 +242,28 @@ CREATE PRODUCT
 ========================================
 */
 
+const normalizeVariants = (raw, fallbackPrice = 0) => {
+  if (!raw) return [];
+  let parsed = raw;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(parsed)) return [];
+  return parsed
+    .map((v) => ({
+      color: String(v?.color || "").trim(),
+      size: String(v?.size || "").trim(),
+      price: Math.max(0, Number(v?.price ?? fallbackPrice) || 0),
+      stock: Math.max(0, Math.floor(Number(v?.stock ?? 0) || 0)),
+      sku: String(v?.sku || "").trim(),
+    }))
+    .filter((v) => v.color || v.size);
+};
+
 const createProduct = async (req, res) => {
   try {
     const {
@@ -250,7 +272,6 @@ const createProduct = async (req, res) => {
       price,
       discountPrice,
       discountPercent,
-      review,
       onSale,
       category,
       categories,
@@ -260,6 +281,9 @@ const createProduct = async (req, res) => {
       gender,
       size,
       color,
+      variants,
+      status,
+      isActive,
     } = req.body;
 
     /*
@@ -272,13 +296,20 @@ const createProduct = async (req, res) => {
     const pPrice = toScalar(price);
     const pDiscountPrice = toScalar(discountPrice, 0);
     const pDiscountPercent = toScalar(discountPercent, 0);
-    const pReview = toScalar(review, 0);
     const pOnSale = toScalar(onSale);
     const isOnSale = pOnSale === true || pOnSale === "true";
     const pSubcategory = toScalar(subcategory, "");
     const pStock = toScalar(stock, 0);
     const pBrand = toScalar(brand, "Decathlon");
     const pGender = toScalar(gender, "Unisex");
+    const rawStatus = String(toScalar(status, "active")).trim().toLowerCase();
+    const pStatus = ["active", "draft", "archived"].includes(rawStatus)
+      ? rawStatus
+      : "active";
+    const pIsActive =
+      isActive !== undefined
+        ? toScalar(isActive) === true || toScalar(isActive) === "true"
+        : pStatus === "active";
 
     /*
     VALIDATION
@@ -297,17 +328,25 @@ const createProduct = async (req, res) => {
 
     const images = await getMultipleImageUrls(req.files, "products");
 
-    /*
-    SIZE
-    */
+    const productVariants = normalizeVariants(
+      variants,
+      Number(pDiscountPrice || 0) > 0 ? Number(pDiscountPrice) : Number(pPrice)
+    );
 
-    const productSize = normalizeArray(size);
+    const productSize =
+      normalizeArray(size).length > 0
+        ? normalizeArray(size)
+        : [...new Set(productVariants.map((v) => v.size).filter(Boolean))];
 
-    /*
-    COLOR
-    */
+    const productColor =
+      normalizeArray(color).length > 0
+        ? normalizeArray(color)
+        : [...new Set(productVariants.map((v) => v.color).filter(Boolean))];
 
-    const productColor = normalizeArray(color);
+    const computedStock =
+      productVariants.length > 0
+        ? productVariants.reduce((sum, v) => sum + v.stock, 0)
+        : Number(pStock || 0);
 
     /*
     CREATE PRODUCT
@@ -319,17 +358,22 @@ const createProduct = async (req, res) => {
       price: Number(pPrice),
       discountPrice: Number(pDiscountPrice || 0),
       discountPercent: Number(pDiscountPercent || 0),
-      review: Number(pReview || 0),
+      review: 0,
+      averageRating: 0,
+      reviewCount: 0,
       onSale: isOnSale,
       category: categoryList[0],
       categories: categoryList,
       subcategory: String(pSubcategory || "").trim(),
       images,
-      stock: Number(pStock || 0),
+      stock: computedStock,
       brand: String(pBrand || "Decathlon").trim(),
       gender: String(pGender || "Unisex").trim(),
       size: productSize,
       color: productColor,
+      variants: productVariants,
+      status: pStatus,
+      isActive: pIsActive,
     });
 
     /*
@@ -1246,10 +1290,6 @@ const updateProduct = async (req, res) => {
       product.discountPercent = Number(toScalar(discountPercent, 0));
     }
 
-    if (review !== undefined) {
-      product.review = Number(toScalar(review, 0));
-    }
-
     if (onSale !== undefined) {
       const saleVal = toScalar(onSale);
       product.onSale = saleVal === true || saleVal === "true";
@@ -1280,28 +1320,48 @@ const updateProduct = async (req, res) => {
     }
 
     /*
-    SIZE
+    SIZE, COLOR & VARIANTS
     */
 
     if (size !== undefined) {
       product.size = normalizeArray(size);
     }
 
-    /*
-    COLOR
-    */
-
     if (color !== undefined) {
       product.color = normalizeArray(color);
     }
 
+    if (req.body.variants !== undefined) {
+      const parsedVariants = normalizeVariants(
+        req.body.variants,
+        product.discountPrice > 0 ? product.discountPrice : product.price
+      );
+      product.variants = parsedVariants;
+      if (parsedVariants.length > 0) {
+        product.stock = parsedVariants.reduce((sum, v) => sum + v.stock, 0);
+        if (size === undefined) {
+          product.size = [...new Set(parsedVariants.map((v) => v.size).filter(Boolean))];
+        }
+        if (color === undefined) {
+          product.color = [...new Set(parsedVariants.map((v) => v.color).filter(Boolean))];
+        }
+      }
+    }
+
     /*
-    ACTIVE STATUS
+    ACTIVE STATUS & PRODUCT STATUS
     */
 
-    if (isActive !== undefined) {
+    if (req.body.status !== undefined) {
+      const rawStatus = String(toScalar(req.body.status, "active")).trim().toLowerCase();
+      if (["active", "draft", "archived"].includes(rawStatus)) {
+        product.status = rawStatus;
+        product.isActive = rawStatus === "active";
+      }
+    } else if (isActive !== undefined) {
       const activeVal = toScalar(isActive);
       product.isActive = activeVal === true || activeVal === "true";
+      product.status = product.isActive ? "active" : "draft";
     }
 
     /*
@@ -1659,6 +1719,100 @@ const getRelatedProducts = async (req, res) => {
 
 /*
 ========================================
+BULK UPDATE / DELETE PRODUCTS (ADMIN)
+========================================
+*/
+
+const bulkUpdateProducts = async (req, res) => {
+  try {
+    const { productIds, action, value } = req.body || {};
+
+    if (!Array.isArray(productIds) || productIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select at least one product",
+      });
+    }
+
+    const validIds = productIds.filter((id) => mongoose.Types.ObjectId.isValid(id));
+    if (validIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No valid product IDs provided",
+      });
+    }
+
+    let modifiedCount = 0;
+
+    if (action === "delete") {
+      const result = await Product.deleteMany({ _id: { $in: validIds } });
+      modifiedCount = result.deletedCount || 0;
+    } else if (action === "activate") {
+      const result = await Product.updateMany(
+        { _id: { $in: validIds } },
+        { $set: { isActive: true, status: "active" } }
+      );
+      modifiedCount = result.modifiedCount ?? result.matchedCount ?? 0;
+    } else if (action === "draft" || action === "deactivate") {
+      const result = await Product.updateMany(
+        { _id: { $in: validIds } },
+        { $set: { isActive: false, status: "draft" } }
+      );
+      modifiedCount = result.modifiedCount ?? result.matchedCount ?? 0;
+    } else if (action === "stock") {
+      const parsedStock = Number(value);
+      if (!Number.isFinite(parsedStock) || parsedStock < 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Stock must be a non-negative number",
+        });
+      }
+      const result = await Product.updateMany(
+        { _id: { $in: validIds } },
+        { $set: { stock: Math.floor(parsedStock) } }
+      );
+      modifiedCount = result.modifiedCount ?? result.matchedCount ?? 0;
+    } else if (action === "category") {
+      if (!value || !mongoose.Types.ObjectId.isValid(value)) {
+        return res.status(400).json({
+          success: false,
+          message: "Valid category ID is required",
+        });
+      }
+      const result = await Product.updateMany(
+        { _id: { $in: validIds } },
+        { $set: { category: value, categories: [value] } }
+      );
+      modifiedCount = result.modifiedCount ?? result.matchedCount ?? 0;
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: "Unsupported bulk action",
+      });
+    }
+
+    emitProductUpdate("products_updated", { action, count: modifiedCount });
+    emitHomepageUpdate();
+
+    return res.status(200).json({
+      success: true,
+      message:
+        action === "delete"
+          ? `${modifiedCount} product(s) deleted`
+          : `${modifiedCount} product(s) updated`,
+      count: modifiedCount,
+    });
+  } catch (error) {
+    console.error("Bulk Update Products Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Failed to perform bulk product action",
+    });
+  }
+};
+
+/*
+========================================
 EXPORT
 ========================================
 */
@@ -1670,5 +1824,6 @@ export {
   getPriceHistory,
   updateProduct,
   deleteProduct,
+  bulkUpdateProducts,
   getRelatedProducts,
 };

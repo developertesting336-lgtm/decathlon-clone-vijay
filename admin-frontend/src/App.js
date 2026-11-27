@@ -3,6 +3,7 @@ import { Toaster } from "react-hot-toast";
 import "./App.css";
 
 import AdminLogin from "./pages/AdminLogin";
+import AcceptInvite from "./pages/AcceptInvite";
 import Dashboard from "./pages/Dashboard";
 import Products from "./pages/Products";
 import Users from "./pages/Users";
@@ -30,6 +31,9 @@ import NotificationInbox from "./pages/NotificationInbox";
 import Reviews from "./pages/Reviews";
 import SizeGuides from "./pages/SizeGuides";
 import StockAlerts from "./pages/StockAlerts";
+import RolesPermissions from "./pages/RolesPermissions";
+import AuditLogs from "./pages/AuditLogs";
+import Sessions from "./pages/Sessions";
 import SupportManagement from "./pages/Support/SupportManagement";
 import AddSupportCategory from "./pages/Support/AddCategory";
 import EditSupportCategory from "./pages/Support/EditCategory";
@@ -59,11 +63,12 @@ function App() {
 
       <Routes>
         <Route path="/" element={<AdminLogin />} />
+        <Route path="/accept-invite/:token" element={<AcceptInvite />} />
 
         <Route
           path="/dashboard"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="dashboard" action="view">
               <AdminLayout>
                 <Dashboard />
               </AdminLayout>
@@ -74,7 +79,7 @@ function App() {
         <Route
           path="/products"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="products" action="view">
               <AdminLayout>
                 <Products />
               </AdminLayout>
@@ -85,7 +90,7 @@ function App() {
         <Route
           path="/products/add"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="products" action="create">
               <AdminLayout>
                 <AddProduct />
               </AdminLayout>
@@ -96,7 +101,7 @@ function App() {
         <Route
           path="/products/:id"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="products" action="view">
               <AdminLayout>
                 <ViewProduct />
               </AdminLayout>
@@ -107,7 +112,7 @@ function App() {
         <Route
           path="/products/view/:id"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="products" action="view">
               <AdminLayout>
                 <ViewProduct />
               </AdminLayout>
@@ -118,7 +123,7 @@ function App() {
         <Route
           path="/products/edit/:id"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="products" action="edit">
               <AdminLayout>
                 <EditProduct />
               </AdminLayout>
@@ -129,7 +134,7 @@ function App() {
         <Route
           path="/categories"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="categories" action="view">
               <AdminLayout>
                 <Categories />
               </AdminLayout>
@@ -140,7 +145,7 @@ function App() {
         <Route
           path="/categories/add"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="categories" action="create">
               <AdminLayout>
                 <AddCategory />
               </AdminLayout>
@@ -151,7 +156,7 @@ function App() {
         <Route
           path="/categories/edit/:id"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="categories" action="edit">
               <AdminLayout>
                 <EditCategory />
               </AdminLayout>
@@ -162,7 +167,7 @@ function App() {
         <Route
           path="/orders"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="orders" action="view">
               <AdminLayout>
                 <Orders />
               </AdminLayout>
@@ -173,7 +178,7 @@ function App() {
         <Route
           path="/coupons"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="coupons" action="view">
               <AdminLayout>
                 <Coupons />
               </AdminLayout>
@@ -184,7 +189,7 @@ function App() {
         <Route
           path="/coupons/add"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="coupons" action="create">
               <AdminLayout>
                 <AddCoupon />
               </AdminLayout>
@@ -195,7 +200,7 @@ function App() {
         <Route
           path="/coupons/edit/:id"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="coupons" action="edit">
               <AdminLayout>
                 <EditCoupon />
               </AdminLayout>
@@ -206,7 +211,7 @@ function App() {
         <Route
           path="/offers"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="offers" action="view">
               <AdminLayout>
                 <Offers />
               </AdminLayout>
@@ -217,7 +222,7 @@ function App() {
         <Route
           path="/users"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="users" action="view">
               <AdminLayout>
                 <Users />
               </AdminLayout>
@@ -226,9 +231,42 @@ function App() {
         />
 
         <Route
+          path="/roles"
+          element={
+            <AdminProtectedRoute module="users" action="manageRoles">
+              <AdminLayout>
+                <RolesPermissions />
+              </AdminLayout>
+            </AdminProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/audit-logs"
+          element={
+            <AdminProtectedRoute module="auditLogs" action="view">
+              <AdminLayout>
+                <AuditLogs />
+              </AdminLayout>
+            </AdminProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/sessions"
+          element={
+            <AdminProtectedRoute module="sessions" action="view">
+              <AdminLayout>
+                <Sessions />
+              </AdminLayout>
+            </AdminProtectedRoute>
+          }
+        />
+
+        <Route
           path="/banners"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="banners" action="view">
               <AdminLayout>
                 <Banners />
               </AdminLayout>
@@ -239,7 +277,7 @@ function App() {
         <Route
           path="/banners/add"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="banners" action="create">
               <AdminLayout>
                 <AddBanner />
               </AdminLayout>
@@ -250,7 +288,7 @@ function App() {
         <Route
           path="/banners/edit/:id"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="banners" action="edit">
               <AdminLayout>
                 <EditBanner />
               </AdminLayout>
@@ -261,7 +299,7 @@ function App() {
         <Route
           path="/ai-knowledge"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="aiKnowledge" action="view">
               <AdminLayout>
                 <AiKnowledgeManager />
               </AdminLayout>
@@ -288,7 +326,7 @@ function App() {
         <Route
           path="/notifications"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="notifications" action="view">
               <AdminLayout>
                 <NotificationInbox />
               </AdminLayout>
@@ -300,7 +338,7 @@ function App() {
         <Route
           path="/admin/support"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="support" action="view">
               <AdminLayout>
                 <SupportManagement />
               </AdminLayout>
@@ -311,7 +349,7 @@ function App() {
         <Route
           path="/admin/support/categories/add"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="support" action="manage">
               <AdminLayout>
                 <AddSupportCategory />
               </AdminLayout>
@@ -322,7 +360,7 @@ function App() {
         <Route
           path="/admin/support/categories/edit/:id"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="support" action="manage">
               <AdminLayout>
                 <EditSupportCategory />
               </AdminLayout>
@@ -333,7 +371,7 @@ function App() {
         <Route
           path="/admin/support/faqs/add"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="support" action="manage">
               <AdminLayout>
                 <AddFAQ />
               </AdminLayout>
@@ -344,7 +382,7 @@ function App() {
         <Route
           path="/admin/support/faqs/edit/:id"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="support" action="manage">
               <AdminLayout>
                 <EditFAQ />
               </AdminLayout>
@@ -360,7 +398,7 @@ function App() {
         <Route
           path="/admin/support/tickets/:ticketId"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="support" action="view">
               <AdminLayout>
                 <AdminSupportTicketDetails />
               </AdminLayout>
@@ -372,7 +410,7 @@ function App() {
         <Route
           path="/support"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="support" action="view">
               <AdminLayout>
                 <SupportManagement />
               </AdminLayout>
@@ -383,7 +421,7 @@ function App() {
         <Route
           path="/support/categories/add"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="support" action="manage">
               <AdminLayout>
                 <AddSupportCategory />
               </AdminLayout>
@@ -394,7 +432,7 @@ function App() {
         <Route
           path="/support/categories/edit/:id"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="support" action="manage">
               <AdminLayout>
                 <EditSupportCategory />
               </AdminLayout>
@@ -405,7 +443,7 @@ function App() {
         <Route
           path="/support/faqs/add"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="support" action="manage">
               <AdminLayout>
                 <AddFAQ />
               </AdminLayout>
@@ -416,7 +454,7 @@ function App() {
         <Route
           path="/support/faqs/edit/:id"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="support" action="manage">
               <AdminLayout>
                 <EditFAQ />
               </AdminLayout>
@@ -432,7 +470,7 @@ function App() {
         <Route
           path="/support/tickets/:ticketId"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="support" action="view">
               <AdminLayout>
                 <AdminSupportTicketDetails />
               </AdminLayout>
@@ -443,7 +481,7 @@ function App() {
         <Route
           path="/reviews"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="reviews" action="view">
               <AdminLayout>
                 <Reviews />
               </AdminLayout>
@@ -453,7 +491,7 @@ function App() {
         <Route
           path="/size-guides"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="sizeGuides" action="view">
               <AdminLayout>
                 <SizeGuides />
               </AdminLayout>
@@ -463,7 +501,7 @@ function App() {
         <Route
           path="/stock-alerts"
           element={
-            <AdminProtectedRoute>
+            <AdminProtectedRoute module="stockAlerts" action="view">
               <AdminLayout>
                 <StockAlerts />
               </AdminLayout>

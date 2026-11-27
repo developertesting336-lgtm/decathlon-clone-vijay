@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   MdVisibility,
@@ -18,14 +18,24 @@ import {
   MdAutorenew,
   MdDoneAll,
   MdSync,
+  MdArrowUpward,
+  MdArrowDownward,
+  MdUnfoldMore,
+  MdMoreVert,
+  MdDateRange,
+  MdPrint,
+  MdEdit,
+  MdCurrencyRupee,
+  MdSearchOff,
 } from "react-icons/md";
 import toast from "react-hot-toast";
 
 import api from "../api/axios";
 import socket from "../socket/socket";
+import { getCurrentAdminUser, hasPermission } from "../utils/rbac";
 import "../styles/Orders.css";
 
-const ORDERS_PER_PAGE = 20;
+const DEFAULT_PAGE_SIZE = 10;
 
 const STATUS_OPTIONS = [
   "pending",
@@ -114,11 +124,21 @@ const Orders = () => {
   const [statusFilter, setStatusFilter] = useState("all");
   const [returnFilter, setReturnFilter] = useState("all");
   const [exchangeFilter, setExchangeFilter] = useState("all");
-  const [orderDate, setOrderDate] = useState("");
+  const [datePreset, setDatePreset] = useState("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const datePickerRef = useRef(null);
+  const [sortConfig, setSortConfig] = useState({ key: "date", direction: "desc" });
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [currentPage, setCurrentPage] = useState(1);
+  const [openMenuOrderId, setOpenMenuOrderId] = useState(null);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [processingRefundId, setProcessingRefundId] = useState("");
+  const currentAdmin = useMemo(() => getCurrentAdminUser(), []);
+  const canUpdateOrderStatus = hasPermission(currentAdmin, "orders", "updateStatus");
+  const canRefundOrder = hasPermission(currentAdmin, "orders", "refund");
 
   // Helper to determine if order is Stripe-paid based on payment method and Stripe references
   const isStripePaidOrder = useCallback((order) => {
@@ -362,11 +382,19 @@ const Orders = () => {
           return false;
       }
 
-      // 2. Date check
-      const matchesDate =
-        !orderDate ||
-        new Date(order.createdAt).toISOString().slice(0, 10) === orderDate;
-      if (!matchesDate) return false;
+      // 2. Date range check
+      if (dateFrom || dateTo) {
+        const createdMs = new Date(order.createdAt).getTime();
+        if (Number.isNaN(createdMs)) return false;
+        if (dateFrom) {
+          const fromMs = new Date(`${dateFrom}T00:00:00`).getTime();
+          if (createdMs < fromMs) return false;
+        }
+        if (dateTo) {
+          const toMs = new Date(`${dateTo}T23:59:59.999`).getTime();
+          if (createdMs > toMs) return false;
+        }
+      }
 
       // 3. Search query
       const orderId = order._id?.toLowerCase() || "";
@@ -405,21 +433,115 @@ const Orders = () => {
     statusFilter,
     returnFilter,
     exchangeFilter,
-    orderDate,
+    dateFrom,
+    dateTo,
     search,
   ]);
 
   useEffect(() => {
-    setCurrentPage(1);
-  }, [search, statusFilter, returnFilter, exchangeFilter, orderDate, activeTab]);
+    const handleDocClick = (e) => {
+      if (datePickerRef.current && !datePickerRef.current.contains(e.target)) {
+        setDatePickerOpen(false);
+      }
+      if (!e.target.closest?.(".row-menu-wrapper")) {
+        setOpenMenuOrderId(null);
+      }
+    };
+    document.addEventListener("mousedown", handleDocClick);
+    return () => document.removeEventListener("mousedown", handleDocClick);
+  }, []);
 
-  const totalPages = Math.ceil(filteredOrders.length / ORDERS_PER_PAGE);
+  const handleSort = (key) => {
+    setSortConfig((prev) =>
+      prev.key === key
+        ? { key, direction: prev.direction === "asc" ? "desc" : "asc" }
+        : { key, direction: key === "customer" || key === "status" ? "asc" : "desc" }
+    );
+  };
+
+  const renderSortIcon = (key) => {
+    if (sortConfig.key !== key) {
+      return <MdUnfoldMore className="sort-icon idle" />;
+    }
+    return sortConfig.direction === "asc" ? (
+      <MdArrowUpward className="sort-icon active" />
+    ) : (
+      <MdArrowDownward className="sort-icon active" />
+    );
+  };
+
+  const sortedOrders = useMemo(() => {
+    const dir = sortConfig.direction === "asc" ? 1 : -1;
+    return [...filteredOrders].sort((a, b) => {
+      switch (sortConfig.key) {
+        case "total": {
+          const tA = Number(a.totalAmount || 0);
+          const tB = Number(b.totalAmount || 0);
+          return (tA - tB) * dir;
+        }
+        case "customer": {
+          const nA = (
+            a.user?.name ||
+            `${a.shippingAddress?.firstName || ""} ${a.shippingAddress?.lastName || ""}`
+          )
+            .trim()
+            .toLowerCase();
+          const nB = (
+            b.user?.name ||
+            `${b.shippingAddress?.firstName || ""} ${b.shippingAddress?.lastName || ""}`
+          )
+            .trim()
+            .toLowerCase();
+          return nA.localeCompare(nB) * dir;
+        }
+        case "status": {
+          const sA = (a.orderStatus || "").toLowerCase();
+          const sB = (b.orderStatus || "").toLowerCase();
+          return sA.localeCompare(sB) * dir;
+        }
+        case "date":
+        default: {
+          const dA = new Date(
+            activeTab === "returns"
+              ? a.returnRequest?.requestedAt || a.createdAt || 0
+              : activeTab === "exchanges"
+              ? a.exchangeRequest?.requestedAt || a.createdAt || 0
+              : a.createdAt || 0
+          ).getTime();
+          const dB = new Date(
+            activeTab === "returns"
+              ? b.returnRequest?.requestedAt || b.createdAt || 0
+              : activeTab === "exchanges"
+              ? b.exchangeRequest?.requestedAt || b.createdAt || 0
+              : b.createdAt || 0
+          ).getTime();
+          return (dA - dB) * dir;
+        }
+      }
+    });
+  }, [filteredOrders, sortConfig, activeTab]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    search,
+    statusFilter,
+    returnFilter,
+    exchangeFilter,
+    dateFrom,
+    dateTo,
+    activeTab,
+    pageSize,
+    sortConfig,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedOrders.length / pageSize));
 
   const paginatedOrders = useMemo(() => {
-    const start = (currentPage - 1) * ORDERS_PER_PAGE;
-    const end = start + ORDERS_PER_PAGE;
-    return filteredOrders.slice(start, end);
-  }, [filteredOrders, currentPage]);
+    const start = (currentPage - 1) * pageSize;
+    const end = start + pageSize;
+    return sortedOrders.slice(start, end);
+  }, [sortedOrders, currentPage, pageSize]);
 
   const handlePageChange = (page) => {
     if (page < 1 || page > totalPages) {
@@ -428,19 +550,156 @@ const Orders = () => {
     setCurrentPage(page);
   };
 
+  const applyDatePreset = (preset) => {
+    const today = new Date();
+    const toISO = (d) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+        d.getDate()
+      ).padStart(2, "0")}`;
+
+    setDatePreset(preset);
+    if (preset === "all") {
+      setDateFrom("");
+      setDateTo("");
+      setDatePickerOpen(false);
+    } else if (preset === "today") {
+      const t = toISO(today);
+      setDateFrom(t);
+      setDateTo(t);
+      setDatePickerOpen(false);
+    } else if (preset === "7d") {
+      const start = new Date(today);
+      start.setDate(today.getDate() - 6);
+      setDateFrom(toISO(start));
+      setDateTo(toISO(today));
+      setDatePickerOpen(false);
+    } else if (preset === "30d") {
+      const start = new Date(today);
+      start.setDate(today.getDate() - 29);
+      setDateFrom(toISO(start));
+      setDateTo(toISO(today));
+      setDatePickerOpen(false);
+    }
+  };
+
+  const dateRangeLabel = useMemo(() => {
+    const fmt = (iso) =>
+      new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+    if (datePreset === "today") return "Today";
+    if (datePreset === "7d") return "Last 7 Days";
+    if (datePreset === "30d") return "Last 30 Days";
+    if (dateFrom && dateTo) return `${fmt(dateFrom)} → ${fmt(dateTo)}`;
+    if (dateFrom) return `From ${fmt(dateFrom)}`;
+    if (dateTo) return `Until ${fmt(dateTo)}`;
+    return "Date Range";
+  }, [datePreset, dateFrom, dateTo]);
+
   const clearFilters = () => {
     setSearch("");
     setStatusFilter("all");
     setReturnFilter("all");
     setExchangeFilter("all");
-    setOrderDate("");
+    setDatePreset("all");
+    setDateFrom("");
+    setDateTo("");
     setCurrentPage(1);
+  };
+
+  const handlePrintInvoice = (order) => {
+    if (!order) return;
+    const win = window.open("", "_blank", "width=820,height=680");
+    if (!win) {
+      toast.error("Please allow popups to print invoice");
+      return;
+    }
+    const shortId = order._id.toString().slice(-8).toUpperCase();
+    const customer =
+      order.user?.name ||
+      `${order.shippingAddress?.firstName || ""} ${
+        order.shippingAddress?.lastName || ""
+      }`.trim() ||
+      "Customer";
+    const itemsRows = (order.orderItems || [])
+      .map(
+        (item) => `
+        <tr>
+          <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${item.name || "Item"}${
+          item.size ? ` (Size: ${item.size})` : ""
+        }</td>
+          <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${
+            item.quantity || 1
+          }</td>
+          <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;">₹${Number(
+            item.price || 0
+          ).toLocaleString("en-IN")}</td>
+        </tr>`
+      )
+      .join("");
+
+    win.document.write(`
+      <html>
+        <head><title>Invoice #${shortId}</title></head>
+        <body style="font-family:system-ui,-apple-system,sans-serif;padding:32px;color:#0f172a;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #3548c4;padding-bottom:16px;margin-bottom:24px;">
+            <div>
+              <h1 style="margin:0;color:#3548c4;">DECATHLON</h1>
+              <p style="margin:4px 0 0;color:#64748b;font-size:13px;">Order Invoice</p>
+            </div>
+            <div style="text-align:right;font-size:13px;">
+              <div><strong>Order ID:</strong> #${shortId}</div>
+              <div><strong>Date:</strong> ${new Date(order.createdAt).toLocaleDateString("en-IN")}</div>
+              <div><strong>Payment:</strong> ${order.paymentMethod || "N/A"} (${(
+      order.paymentStatus || "pending"
+    ).toUpperCase()})</div>
+            </div>
+          </div>
+          <div style="margin-bottom:20px;font-size:14px;">
+            <strong>Billed To:</strong> ${customer}<br/>
+            <span>${order.user?.email || ""}</span><br/>
+            <span>${order.shippingAddress?.address || ""}, ${
+      order.shippingAddress?.city || ""
+    } ${order.shippingAddress?.postalCode || ""}</span>
+          </div>
+          <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:20px;">
+            <thead>
+              <tr style="background:#f8fafc;text-align:left;">
+                <th style="padding:8px;border-bottom:1px solid #cbd5e1;">Item</th>
+                <th style="padding:8px;border-bottom:1px solid #cbd5e1;text-align:center;">Qty</th>
+                <th style="padding:8px;border-bottom:1px solid #cbd5e1;text-align:right;">Price</th>
+              </tr>
+            </thead>
+            <tbody>${itemsRows}</tbody>
+          </table>
+          <div style="text-align:right;font-size:16px;font-weight:700;">
+            Total: ₹${Number(order.totalAmount || 0).toLocaleString("en-IN")}
+          </div>
+        </body>
+      </html>
+    `);
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 250);
   };
 
   const openOrderModal = (order) => {
     setSelectedOrder(order);
     setModalOpen(true);
   };
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const handleEsc = (e) => {
+      if (e.key === "Escape") {
+        closeOrderModal();
+      }
+    };
+    document.addEventListener("keydown", handleEsc);
+    return () => document.removeEventListener("keydown", handleEsc);
+  }, [modalOpen]);
 
   const closeOrderModal = () => {
     setSelectedOrder(null);
@@ -1012,10 +1271,15 @@ const Orders = () => {
 
   const getReturnNextAction = (order) => {
     const status = (order?.returnStatus || order?.returnRequest?.status || "NONE").toUpperCase();
-    return RETURN_NEXT_ACTIONS[status] || null;
+    const action = RETURN_NEXT_ACTIONS[status] || null;
+    if (!action) return null;
+    if (action.refund && !canRefundOrder) return null;
+    if (!action.refund && !canUpdateOrderStatus) return null;
+    return action;
   };
 
   const getExchangeNextAction = (order) => {
+    if (!canUpdateOrderStatus) return null;
     const status = (order?.exchangeStatus || order?.exchangeRequest?.status || "NONE").toUpperCase();
     return EXCHANGE_NEXT_ACTIONS[status] || null;
   };
@@ -1974,19 +2238,86 @@ const Orders = () => {
             </select>
           )}
 
-          <input
-            type="date"
-            className="orders-date-filter"
-            value={orderDate}
-            onChange={(e) => setOrderDate(e.target.value)}
-            title="Filter by order date"
-          />
+          <div className="date-range-wrapper" ref={datePickerRef}>
+            <button
+              type="button"
+              className={`date-range-trigger ${dateFrom || dateTo ? "active" : ""}`}
+              onClick={() => setDatePickerOpen((o) => !o)}
+              title="Filter by date range"
+            >
+              <MdDateRange />
+              <span>{dateRangeLabel}</span>
+            </button>
+
+            {datePickerOpen && (
+              <div className="date-range-popover">
+                <div className="date-range-presets">
+                  {[
+                    { id: "all", label: "All Dates" },
+                    { id: "today", label: "Today" },
+                    { id: "7d", label: "Last 7 Days" },
+                    { id: "30d", label: "Last 30 Days" },
+                  ].map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`date-preset-btn ${datePreset === p.id ? "active" : ""}`}
+                      onClick={() => applyDatePreset(p.id)}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="date-range-custom">
+                  <label>
+                    <span>From</span>
+                    <input
+                      type="date"
+                      value={dateFrom}
+                      onChange={(e) => {
+                        setDatePreset("custom");
+                        setDateFrom(e.target.value);
+                      }}
+                    />
+                  </label>
+                  <label>
+                    <span>To</span>
+                    <input
+                      type="date"
+                      value={dateTo}
+                      onChange={(e) => {
+                        setDatePreset("custom");
+                        setDateTo(e.target.value);
+                      }}
+                    />
+                  </label>
+                </div>
+                <div className="date-range-footer">
+                  <button
+                    type="button"
+                    className="date-reset-btn"
+                    onClick={() => applyDatePreset("all")}
+                  >
+                    Reset
+                  </button>
+                  <button
+                    type="button"
+                    className="date-apply-btn"
+                    onClick={() => setDatePickerOpen(false)}
+                  >
+                    Apply
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
           {(search ||
             (activeTab === "all_orders" && statusFilter !== "all") ||
             (activeTab === "returns" && returnFilter !== "all") ||
             (activeTab === "exchanges" && exchangeFilter !== "all") ||
-            orderDate) && (
+            dateFrom ||
+            dateTo) && (
             <button
               type="button"
               className="clear-date-filter"
@@ -2017,38 +2348,56 @@ const Orders = () => {
                 {activeTab === "returns" ? (
                   <tr>
                     <th>Order ID</th>
-                    <th>Customer</th>
+                    <th className="sortable-th" onClick={() => handleSort("customer")}>
+                      <span className="th-sort-wrap">Customer {renderSortIcon("customer")}</span>
+                    </th>
                     <th>Product</th>
                     <th>Quantity</th>
                     <th>Return Reason</th>
                     <th>Return Status</th>
                     <th>Payment Method</th>
                     <th>Payment Status</th>
-                    <th>Request Date</th>
-                    <th>Refund Amount</th>
+                    <th className="sortable-th" onClick={() => handleSort("date")}>
+                      <span className="th-sort-wrap">Request Date {renderSortIcon("date")}</span>
+                    </th>
+                    <th className="sortable-th" onClick={() => handleSort("total")}>
+                      <span className="th-sort-wrap">Refund Amount {renderSortIcon("total")}</span>
+                    </th>
                     <th>Actions</th>
                   </tr>
                 ) : activeTab === "exchanges" ? (
                   <tr>
                     <th>Order ID</th>
-                    <th>Customer</th>
+                    <th className="sortable-th" onClick={() => handleSort("customer")}>
+                      <span className="th-sort-wrap">Customer {renderSortIcon("customer")}</span>
+                    </th>
                     <th>Product</th>
                     <th>Current Size</th>
                     <th>Requested Size</th>
                     <th>Quantity</th>
                     <th>Exchange Status</th>
                     <th>Price Diff</th>
-                    <th>Request Date</th>
+                    <th className="sortable-th" onClick={() => handleSort("date")}>
+                      <span className="th-sort-wrap">Request Date {renderSortIcon("date")}</span>
+                    </th>
                     <th>Actions</th>
                   </tr>
                 ) : (
                   <tr>
                     <th>Order ID</th>
-                    <th>Customer</th>
-                    <th>Date</th>
-                    <th>Total</th>
+                    <th className="sortable-th" onClick={() => handleSort("customer")}>
+                      <span className="th-sort-wrap">Customer {renderSortIcon("customer")}</span>
+                    </th>
+                    <th className="sortable-th" onClick={() => handleSort("date")}>
+                      <span className="th-sort-wrap">Date {renderSortIcon("date")}</span>
+                    </th>
+                    <th className="sortable-th" onClick={() => handleSort("total")}>
+                      <span className="th-sort-wrap">Total {renderSortIcon("total")}</span>
+                    </th>
                     <th>Payment</th>
-                    <th>Status</th>
+                    <th className="sortable-th" onClick={() => handleSort("status")}>
+                      <span className="th-sort-wrap">Status {renderSortIcon("status")}</span>
+                    </th>
                     <th>Actions</th>
                   </tr>
                 )}
@@ -2061,9 +2410,35 @@ const Orders = () => {
                       colSpan={activeTab === "returns" ? "11" : activeTab === "exchanges" ? "10" : "7"}
                       className="empty-orders"
                     >
-                      {search || statusFilter !== "all" || orderDate
-                        ? "No orders match your filter criteria"
-                        : "No orders found"}
+                      <div className="orders-empty-state">
+                        <div className="orders-empty-icon">
+                          <MdSearchOff />
+                        </div>
+                        <h3>
+                          {search || statusFilter !== "all" || returnFilter !== "all" || exchangeFilter !== "all" || dateFrom || dateTo
+                            ? "No matching orders found"
+                            : "No orders yet"}
+                        </h3>
+                        <p>
+                          {search || statusFilter !== "all" || returnFilter !== "all" || exchangeFilter !== "all" || dateFrom || dateTo
+                            ? "Try adjusting your search query, status tab, or date range."
+                            : "New customer orders will appear here automatically."}
+                        </p>
+                        {(search ||
+                          statusFilter !== "all" ||
+                          returnFilter !== "all" ||
+                          exchangeFilter !== "all" ||
+                          dateFrom ||
+                          dateTo) && (
+                          <button
+                            type="button"
+                            className="orders-empty-reset-btn"
+                            onClick={clearFilters}
+                          >
+                            Clear All Filters
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ) : (
@@ -2447,36 +2822,22 @@ const Orders = () => {
                                     </>
                                   )}
 
-                                {/* DELIVERED ORDERS: COD payment or Completed checkmark */}
+                                {/* DELIVERED ORDERS: Only show actionable Mark COD Received button when pending */}
                                 {!hasActiveReturn(order) &&
                                   !hasActiveExchange(order) &&
                                   (order.orderStatus === "delivered" ||
-                                    getOrderTrackingStatus(order) === "DELIVERED") && (
-                                    <>
-                                      {order.paymentMethod === "COD" &&
-                                      (order.paymentStatus || "").toLowerCase() === "pending" ? (
-                                        <button
-                                          type="button"
-                                          className="btn-table-action cod-pay"
-                                          onClick={() => handleMarkCodPaymentReceived(order)}
-                                          title="Mark COD Payment Received"
-                                        >
-                                          Mark COD Received
-                                        </button>
-                                      ) : (
-                                        <span className="completed-check-badge" title="Order fulfilled and paid">
-                                          <MdCheckCircle /> Completed
-                                        </span>
-                                      )}
-                                    </>
+                                    getOrderTrackingStatus(order) === "DELIVERED") &&
+                                  order.paymentMethod === "COD" &&
+                                  (order.paymentStatus || "").toLowerCase() === "pending" && (
+                                    <button
+                                      type="button"
+                                      className="btn-table-action cod-pay"
+                                      onClick={() => handleMarkCodPaymentReceived(order)}
+                                      title="Mark COD Payment Received"
+                                    >
+                                      Mark COD Received
+                                    </button>
                                   )}
-
-                                {/* CANCELLED BADGE */}
-                                {order.orderStatus === "cancelled" && (
-                                  <span className="status-badge-inline cancelled">
-                                    Cancelled
-                                  </span>
-                                )}
 
                                 {/* View details — always visible */}
                                 <button
@@ -2487,6 +2848,65 @@ const Orders = () => {
                                 >
                                   <MdVisibility />
                                 </button>
+
+                                {/* Three-dot menu (...) for more actions */}
+                                <div className="row-menu-wrapper">
+                                  <button
+                                    type="button"
+                                    className="view-order-btn row-menu-trigger"
+                                    title="More actions"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setOpenMenuOrderId((prev) =>
+                                        prev === order._id ? null : order._id
+                                      );
+                                    }}
+                                  >
+                                    <MdMoreVert />
+                                  </button>
+
+                                  {openMenuOrderId === order._id && (
+                                    <div className="row-action-dropdown">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenMenuOrderId(null);
+                                          openOrderModal(order);
+                                        }}
+                                      >
+                                        <MdEdit /> View / Edit Order
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenMenuOrderId(null);
+                                          handlePrintInvoice(order);
+                                        }}
+                                      >
+                                        <MdPrint /> Print Invoice
+                                      </button>
+                                      {canRefundOrder &&
+                                        isStripePaidOrder(order) &&
+                                        order.paymentStatus !== "refunded" &&
+                                        order.orderStatus !== "pending" && (
+                                          <button
+                                            type="button"
+                                            className="danger"
+                                            disabled={processingRefundId === order._id}
+                                            onClick={() => {
+                                              setOpenMenuOrderId(null);
+                                              handleProcessRefund(order._id, order);
+                                            }}
+                                          >
+                                            <MdCurrencyRupee />
+                                            {processingRefundId === order._id
+                                              ? "Refunding..."
+                                              : "Process Refund"}
+                                          </button>
+                                        )}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
                             </td>
 
@@ -2501,49 +2921,90 @@ const Orders = () => {
             </table>
 
             {/* PAGINATION */}
-            {totalPages > 1 && (
+            {sortedOrders.length > 0 && (
               <div className="orders-pagination">
-                <button
-                  type="button"
-                  className="pagination-arrow"
-                  disabled={currentPage === 1}
-                  onClick={() => handlePageChange(currentPage - 1)}
-                  title="Previous Page"
-                >
-                  <MdChevronLeft />
-                </button>
-
-                <div className="pagination-pages">
-                  {Array.from(
-                    {
-                      length: totalPages,
-                    },
-                    (_, index) => index + 1,
-                  ).map((page) => (
-                    <button
-                      type="button"
-                      key={page}
-                      className={
-                        currentPage === page
-                          ? "pagination-page active"
-                          : "pagination-page"
-                      }
-                      onClick={() => handlePageChange(page)}
+                <div className="pagination-summary">
+                  <span>
+                    Showing{" "}
+                    <strong>{(currentPage - 1) * pageSize + 1}</strong>–
+                    <strong>
+                      {Math.min(currentPage * pageSize, sortedOrders.length)}
+                    </strong>{" "}
+                    of <strong>{sortedOrders.length}</strong> orders
+                  </span>
+                  <label className="pagination-size-label">
+                    <span>Per page:</span>
+                    <select
+                      value={pageSize}
+                      onChange={(e) => setPageSize(Number(e.target.value))}
                     >
-                      {page}
-                    </button>
-                  ))}
+                      <option value={10}>10</option>
+                      <option value={20}>20</option>
+                      <option value={50}>50</option>
+                    </select>
+                  </label>
                 </div>
 
-                <button
-                  type="button"
-                  className="pagination-arrow"
-                  disabled={currentPage === totalPages}
-                  onClick={() => handlePageChange(currentPage + 1)}
-                  title="Next Page"
-                >
-                  <MdChevronRight />
-                </button>
+                {totalPages > 1 && (
+                  <div className="pagination-controls">
+                    <button
+                      type="button"
+                      className="pagination-arrow"
+                      disabled={currentPage === 1}
+                      onClick={() => handlePageChange(currentPage - 1)}
+                      title="Previous Page"
+                    >
+                      <MdChevronLeft />
+                    </button>
+
+                    <div className="pagination-pages">
+                      {Array.from({ length: totalPages }, (_, i) => i + 1)
+                        .filter(
+                          (page) =>
+                            page === 1 ||
+                            page === totalPages ||
+                            Math.abs(page - currentPage) <= 1
+                        )
+                        .reduce((acc, page, idx, arr) => {
+                          if (idx > 0 && page - arr[idx - 1] > 1) {
+                            acc.push(`ellipsis-${page}`);
+                          }
+                          acc.push(page);
+                          return acc;
+                        }, [])
+                        .map((item) =>
+                          typeof item === "string" ? (
+                            <span key={item} className="pagination-ellipsis">
+                              …
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              key={item}
+                              className={
+                                currentPage === item
+                                  ? "pagination-page active"
+                                  : "pagination-page"
+                              }
+                              onClick={() => handlePageChange(item)}
+                            >
+                              {item}
+                            </button>
+                          )
+                        )}
+                    </div>
+
+                    <button
+                      type="button"
+                      className="pagination-arrow"
+                      disabled={currentPage === totalPages}
+                      onClick={() => handlePageChange(currentPage + 1)}
+                      title="Next Page"
+                    >
+                      <MdChevronRight />
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -2554,37 +3015,48 @@ const Orders = () => {
           ORDER DETAILS MODAL
           ========================================================= */}
       {modalOpen && selectedOrder && (
-        <div className="order-modal-overlay" onClick={closeOrderModal}>
+        <div
+          className="order-modal-overlay"
+          onClick={closeOrderModal}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="order-modal-title"
+        >
           <div className="order-modal" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="order-modal-close"
-              onClick={closeOrderModal}
-              title="Close Modal"
-            >
-              <MdClose />
-            </button>
-
-            {/* MODAL HEADER */}
+            {/* STICKY MODAL HEADER */}
             <div className="order-modal-header">
-              <div>
-                <h2>
+              <div className="modal-header-title">
+                <h2 id="order-modal-title">
                   Order #{selectedOrder._id.toString().slice(-8).toUpperCase()}
                 </h2>
-                <p>Placed on {formatDate(selectedOrder.createdAt)}</p>
+                <p className="modal-placed-date">
+                  Placed on {formatDate(selectedOrder.createdAt)}
+                </p>
               </div>
 
-              <div className="modal-header-badges">
-                <span className={getStatusClass(selectedOrder.orderStatus)}>
-                  {selectedOrder.orderStatus === "cancelled"
-                    ? "🔴 ORDER CANCELLED"
-                    : (hasActiveReturn(selectedOrder) ||
-                       hasActiveExchange(selectedOrder) ||
-                       selectedOrder.orderStatus === "returned")
-                    ? "DELIVERED"
-                    : formatStatus(selectedOrder.orderStatus)}
-                </span>
-                {renderPaymentBadge(selectedOrder)}
+              <div className="modal-header-right">
+                <div className="modal-header-badges">
+                  <span className={getStatusClass(selectedOrder.orderStatus)}>
+                    {selectedOrder.orderStatus === "cancelled"
+                      ? "🔴 ORDER CANCELLED"
+                      : (hasActiveReturn(selectedOrder) ||
+                         hasActiveExchange(selectedOrder) ||
+                         selectedOrder.orderStatus === "returned")
+                      ? "DELIVERED"
+                      : formatStatus(selectedOrder.orderStatus)}
+                  </span>
+                  {renderPaymentBadge(selectedOrder)}
+                </div>
+
+                <button
+                  type="button"
+                  className="order-modal-close"
+                  onClick={closeOrderModal}
+                  title="Close Modal (Esc)"
+                  aria-label="Close Modal"
+                >
+                  <MdClose />
+                </button>
               </div>
             </div>
 
@@ -2726,13 +3198,15 @@ const Orders = () => {
                     className="order-item"
                     key={`${item.product?._id || item.product || index}-${index}`}
                   >
-                    <div>
-                      <strong>{item.name}</strong>
-                      <span>Qty: {item.quantity}</span>
-                      {item.size && <span>Size: {item.size}</span>}
-                      {item.color && <span>Color: {item.color}</span>}
+                    <div className="order-item-info">
+                      <strong className="order-item-name">{item.name}</strong>
+                      <div className="order-item-meta">
+                        <span>Qty: {item.quantity}</span>
+                        {item.size && <span>Size: {item.size}</span>}
+                        {item.color && <span>Color: {item.color}</span>}
+                      </div>
                     </div>
-                    <strong>
+                    <strong className="order-item-price">
                       ₹
                       {Number(item.price * item.quantity).toLocaleString("en-IN")}
                     </strong>

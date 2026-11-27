@@ -17,7 +17,7 @@ import {
   searchFaqs,
 } from "../controllers/supportController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
-import adminMiddleware from "../middleware/adminMiddleware.js";
+import { requirePermission } from "../middleware/adminMiddleware.js";
 import {
   getAdminTickets,
   getAdminTicketById,
@@ -39,7 +39,7 @@ PUBLIC SUPPORT ROUTES
 router.get("/categories", getCategories);
 
 // GET /api/support/categories/admin - Admin: Get all categories (active & inactive)
-router.get("/categories/admin", authMiddleware, adminMiddleware, getAllCategoriesAdmin);
+router.get("/categories/admin", authMiddleware, requirePermission("support", "view"), getAllCategoriesAdmin);
 
 // GET /api/support/categories/:categoryId - Get category and its active FAQs by ID
 router.get("/categories/:categoryId", getCategoryById);
@@ -63,16 +63,16 @@ ADMIN PROTECTED SUPPORT ROUTES
 */
 
 // Category Management
-router.post("/categories", authMiddleware, adminMiddleware, createCategory);
-router.put("/categories/:categoryId", authMiddleware, adminMiddleware, updateCategory);
-router.patch("/categories/:categoryId/status", authMiddleware, adminMiddleware, updateCategoryStatus);
-router.delete("/categories/:categoryId", authMiddleware, adminMiddleware, deleteCategory);
+router.post("/categories", authMiddleware, requirePermission("support", "manage"), createCategory);
+router.put("/categories/:categoryId", authMiddleware, requirePermission("support", "manage"), updateCategory);
+router.patch("/categories/:categoryId/status", authMiddleware, requirePermission("support", "manage"), updateCategoryStatus);
+router.delete("/categories/:categoryId", authMiddleware, requirePermission("support", "manage"), deleteCategory);
 
 // FAQ Management
-router.post("/faqs", authMiddleware, adminMiddleware, createFaq);
-router.put("/faqs/:faqId", authMiddleware, adminMiddleware, updateFaq);
-router.patch("/faqs/:faqId/status", authMiddleware, adminMiddleware, updateFaqStatus);
-router.delete("/faqs/:faqId", authMiddleware, adminMiddleware, deleteFaq);
+router.post("/faqs", authMiddleware, requirePermission("support", "manage"), createFaq);
+router.put("/faqs/:faqId", authMiddleware, requirePermission("support", "manage"), updateFaq);
+router.patch("/faqs/:faqId/status", authMiddleware, requirePermission("support", "manage"), updateFaqStatus);
+router.delete("/faqs/:faqId", authMiddleware, requirePermission("support", "manage"), deleteFaq);
 
 /*
 ==================================================
@@ -80,11 +80,11 @@ ADMIN SUPPORT TICKET ROUTES
 Mounted at: /api/support/admin/tickets
 ==================================================
 */
-router.get("/admin/tickets", authMiddleware, adminMiddleware, getAdminTickets);
-router.get("/admin/tickets/stats", authMiddleware, adminMiddleware, getAdminTicketStats);
-router.get("/admin/tickets/:ticketId", authMiddleware, adminMiddleware, getAdminTicketById);
-router.patch("/admin/tickets/:ticketId/status", authMiddleware, adminMiddleware, updateTicketStatus);
-router.patch("/admin/tickets/:ticketId/priority", authMiddleware, adminMiddleware, updateTicketPriority);
-router.patch("/admin/tickets/:ticketId/respond", authMiddleware, adminMiddleware, respondToTicket);
+router.get("/admin/tickets", authMiddleware, requirePermission("support", "view"), getAdminTickets);
+router.get("/admin/tickets/stats", authMiddleware, requirePermission("support", "view"), getAdminTicketStats);
+router.get("/admin/tickets/:ticketId", authMiddleware, requirePermission("support", "view"), getAdminTicketById);
+router.patch("/admin/tickets/:ticketId/status", authMiddleware, requirePermission("support", "manage"), updateTicketStatus);
+router.patch("/admin/tickets/:ticketId/priority", authMiddleware, requirePermission("support", "manage"), updateTicketPriority);
+router.patch("/admin/tickets/:ticketId/respond", authMiddleware, requirePermission("support", "reply"), respondToTicket);
 
 export default router;

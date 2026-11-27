@@ -5,6 +5,7 @@ import Product from "../models/Product.js";
 import { emitHomepageUpdate, emitCategoryUpdate } from "../socket/socketManager.js";
 
 import { getSingleImageUrl } from "../utils/uploadToCloudinary.js";
+import { invalidateNamespaces } from "../utils/cache.js";
 
 
 
@@ -21,6 +22,37 @@ const CACHE_TTL_MS = 60 * 1000; // 60 seconds
 const clearCategoriesCache = () => {
   cachedCategoriesData = null;
   cacheExpiry = 0;
+  invalidateNamespaces("categories", "products").catch(() => {});
+};
+
+const slugifyCategory = (text = "") =>
+  String(text)
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+const parseSubcategoriesArray = (raw) => {
+  if (!raw) return [];
+  let arr = raw;
+  if (typeof raw === "string") {
+    try {
+      arr = JSON.parse(raw);
+    } catch {
+      arr = raw.split(/[,;\n]+/);
+    }
+  }
+  if (!Array.isArray(arr)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const item of arr) {
+    const trimmed = String(item || "").trim();
+    if (trimmed && !seen.has(trimmed.toLowerCase())) {
+      seen.add(trimmed.toLowerCase());
+      result.push(trimmed);
+    }
+  }
+  return result;
 };
 
 /*
@@ -39,7 +71,10 @@ const getCategories = async (req, res) => {
     }
 
     const [categories, productCounts] = await Promise.all([
-      Category.find().sort({ sortOrder: 1, createdAt: 1 }).lean(),
+      Category.find()
+        .populate("parentCategory", "name slug")
+        .sort({ sortOrder: 1, createdAt: 1 })
+        .lean(),
       Product.aggregate([
         {
           $facet: {
@@ -73,6 +108,7 @@ const getCategories = async (req, res) => {
 
     const categoriesWithCount = categories.map((category) => ({
       ...category,
+      slug: category.slug || slugifyCategory(category.name),
       productsCount: countMap.get(category._id.toString()) || 0,
     }));
 
@@ -144,7 +180,8 @@ CREATE CATEGORY
 
 const createCategory = async (req, res) => {
   try {
-    const { name, subcategory, isActive } = req.body;
+    const { name, slug, parentCategory, subcategory, subcategories, tags, isActive } =
+      req.body;
 
     /*
     VALIDATION
@@ -157,6 +194,14 @@ const createCategory = async (req, res) => {
     }
 
     const trimmedName = name.trim();
+    const resolvedSlug = slugifyCategory(slug || trimmedName);
+    const resolvedParent =
+      parentCategory && mongoose.Types.ObjectId.isValid(parentCategory)
+        ? parentCategory
+        : null;
+    const resolvedSubcategories = parseSubcategoriesArray(subcategories);
+    const resolvedTags = parseSubcategoriesArray(tags !== undefined ? tags : subcategory);
+    const resolvedSubcategoryStr = resolvedTags.join(", ");
 
     /*
     GET LAST ORDER
@@ -180,7 +225,11 @@ const createCategory = async (req, res) => {
 
     const category = await Category.create({
       name: trimmedName,
-      subcategory: (subcategory || "").trim(),
+      slug: resolvedSlug,
+      parentCategory: resolvedParent,
+      subcategory: resolvedSubcategoryStr,
+      subcategories: resolvedSubcategories,
+      tags: resolvedTags,
       isActive:
         isActive === undefined
           ? true
@@ -241,22 +290,60 @@ const updateCategory = async (req, res) => {
       });
     }
 
-    const { name, subcategory, isActive, existingImage } = req.body;
+    const {
+      name,
+      slug,
+      parentCategory,
+      subcategory,
+      subcategories,
+      tags,
+      isActive,
+      existingImage,
+    } = req.body;
 
     /*
-    UPDATE NAME
+    UPDATE NAME & SLUG
     */
 
     if (name !== undefined && name.trim()) {
       category.name = name.trim();
+      if (slug === undefined && !category.slug) {
+        category.slug = slugifyCategory(name.trim());
+      }
+    }
+
+    if (slug !== undefined) {
+      category.slug = slugifyCategory(slug || category.name);
+    }
+
+    if (parentCategory !== undefined) {
+      if (
+        parentCategory &&
+        mongoose.Types.ObjectId.isValid(parentCategory) &&
+        String(parentCategory) !== String(category._id)
+      ) {
+        category.parentCategory = parentCategory;
+      } else {
+        category.parentCategory = null;
+      }
     }
 
     /*
-    UPDATE SUBCATEGORY
+    UPDATE SUBCATEGORY & CHILD SUBCATEGORIES & TAGS
     */
 
-    if (subcategory !== undefined) {
-      category.subcategory = (subcategory || "").trim();
+    if (tags !== undefined) {
+      const parsedTags = parseSubcategoriesArray(tags);
+      category.tags = parsedTags;
+      category.subcategory = parsedTags.join(", ");
+    } else if (subcategory !== undefined) {
+      const parsedTags = parseSubcategoriesArray(subcategory);
+      category.tags = parsedTags;
+      category.subcategory = parsedTags.join(", ");
+    }
+
+    if (subcategories !== undefined) {
+      category.subcategories = parseSubcategoriesArray(subcategories);
     }
 
     /*
@@ -387,7 +474,37 @@ REORDER CATEGORY
 
 const reorderCategory = async (req, res) => {
   try {
-    const { categoryId, direction } = req.body;
+    const { categoryId, direction, orderedIds } = req.body || {};
+
+    if (Array.isArray(orderedIds) && orderedIds.length > 0) {
+      const validIds = orderedIds.filter((id) =>
+        mongoose.Types.ObjectId.isValid(id)
+      );
+      if (validIds.length === 0) {
+        return res.status(400).json({
+          message: "Valid category IDs are required for reordering",
+        });
+      }
+
+      await Promise.all(
+        validIds.map((catId, index) =>
+          Category.findByIdAndUpdate(catId, { sortOrder: index + 1 })
+        )
+      );
+
+      clearCategoriesCache();
+      emitCategoryUpdate("category_reordered", { orderedIds: validIds });
+      emitHomepageUpdate("category_reordered", { orderedIds: validIds });
+
+      const updatedCategories = await Category.find()
+        .populate("parentCategory", "name slug")
+        .sort({ sortOrder: 1, createdAt: 1 });
+
+      return res.status(200).json({
+        message: "Category order updated successfully",
+        categories: updatedCategories,
+      });
+    }
 
     /*
     VALIDATION
@@ -515,6 +632,77 @@ const reorderCategory = async (req, res) => {
 
 /*
 ========================================
+BULK UPDATE / DELETE CATEGORIES (ADMIN)
+========================================
+*/
+
+const bulkUpdateCategories = async (req, res) => {
+  try {
+    const { categoryIds, action } = req.body || {};
+
+    if (!Array.isArray(categoryIds) || categoryIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select at least one category",
+      });
+    }
+
+    const validIds = categoryIds.filter((id) =>
+      mongoose.Types.ObjectId.isValid(id)
+    );
+    if (validIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No valid category IDs provided",
+      });
+    }
+
+    let count = 0;
+    if (action === "delete") {
+      const result = await Category.deleteMany({ _id: { $in: validIds } });
+      count = result.deletedCount || 0;
+    } else if (action === "activate") {
+      const result = await Category.updateMany(
+        { _id: { $in: validIds } },
+        { $set: { isActive: true } }
+      );
+      count = result.modifiedCount ?? result.matchedCount ?? 0;
+    } else if (action === "deactivate" || action === "hide") {
+      const result = await Category.updateMany(
+        { _id: { $in: validIds } },
+        { $set: { isActive: false } }
+      );
+      count = result.modifiedCount ?? result.matchedCount ?? 0;
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: "Unsupported bulk action",
+      });
+    }
+
+    clearCategoriesCache();
+    emitCategoryUpdate("categories_updated", { action, count });
+    emitHomepageUpdate("categories_updated", { action, count });
+
+    return res.status(200).json({
+      success: true,
+      message:
+        action === "delete"
+          ? `${count} category(ies) deleted`
+          : `${count} category(ies) updated`,
+      count,
+    });
+  } catch (error) {
+    console.error("Bulk Update Categories Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Failed to perform bulk category action",
+    });
+  }
+};
+
+/*
+========================================
 EXPORT
 ========================================
 */
@@ -526,5 +714,6 @@ export {
   updateCategory,
   deleteCategory,
   reorderCategory,
+  bulkUpdateCategories,
   clearCategoriesCache,
 };

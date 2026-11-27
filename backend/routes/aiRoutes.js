@@ -10,7 +10,7 @@ import {
   getUserSupportTickets,
 } from "../controllers/aiController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
-import adminMiddleware from "../middleware/adminMiddleware.js";
+import { requirePermission } from "../middleware/adminMiddleware.js";
 import {
   getKnowledgeList,
   getKnowledgeById,
@@ -54,16 +54,16 @@ router.delete("/history", optionalAuth, clearUserChatHistory);
 router.get("/stats", getAiLiveStats);
 
 // Dynamic AI Knowledge CRUD Endpoints (MongoDB backed, Admin protected)
-router.get("/knowledge", authMiddleware, adminMiddleware, getKnowledgeList);
-router.get("/knowledge/:id", authMiddleware, adminMiddleware, getKnowledgeById);
-router.post("/knowledge", authMiddleware, adminMiddleware, createKnowledge);
-router.put("/knowledge/:id", authMiddleware, adminMiddleware, updateKnowledge);
-router.delete("/knowledge/:id", authMiddleware, adminMiddleware, deleteKnowledge);
+router.get("/knowledge", authMiddleware, requirePermission("aiKnowledge", "view"), getKnowledgeList);
+router.get("/knowledge/:id", authMiddleware, requirePermission("aiKnowledge", "view"), getKnowledgeById);
+router.post("/knowledge", authMiddleware, requirePermission("aiKnowledge", "create"), createKnowledge);
+router.put("/knowledge/:id", authMiddleware, requirePermission("aiKnowledge", "edit"), updateKnowledge);
+router.delete("/knowledge/:id", authMiddleware, requirePermission("aiKnowledge", "delete"), deleteKnowledge);
 
 // Support Ticket Endpoints
 router.post("/support-ticket", optionalAuth, createUserSupportTicket);
 router.get("/user-support-tickets", authMiddleware, getUserSupportTickets);
-router.get("/support-tickets", authMiddleware, adminMiddleware, getAdminSupportTickets);
-router.patch("/support-ticket/:id", authMiddleware, adminMiddleware, updateSupportTicketStatus);
+router.get("/support-tickets", authMiddleware, requirePermission("support", "view"), getAdminSupportTickets);
+router.patch("/support-ticket/:id", authMiddleware, requirePermission("support", "manage"), updateSupportTicketStatus);
 
 export default router;

@@ -484,3 +484,25 @@
 .user-modal-done:hover {
   background: #24359d;
 }
+
+
+/* Staff Role Badges matching Roles & Permissions */
+.user-badge.badge-role-manager {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.user-badge.badge-role-support {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.user-badge.badge-role-fulfillment {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.user-badge.badge-role-finance {
+  background: #fce7f3;
+  color: #be185d;
+}

@@ -853,3 +853,104 @@
     align-items: flex-start;
   }
 }
+
+.inbox-unread-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #2563eb;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
+.inbox-manage-dropdown-wrap {
+  position: relative;
+}
+
+.inbox-manage-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 185px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.12);
+  padding: 6px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.inbox-manage-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.inbox-manage-menu button:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.inbox-manage-menu button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.inbox-manage-menu button.danger-item {
+  color: #dc2626;
+}
+
+.inbox-manage-menu button.danger-item:hover:not(:disabled) {
+  background: #fef2f2;
+}
+
+.inbox-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 9999;
+}
+
+.inbox-confirm-modal {
+  background: #ffffff;
+  border-radius: 12px;
+  width: 100%;
+  max-width: 420px;
+  padding: 22px;
+  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.22);
+}
+
+.inbox-confirm-modal h3 {
+  margin: 0 0 8px;
+  color: #0f172a;
+  font-size: 18px;
+}
+
+.inbox-confirm-modal p {
+  margin: 0 0 18px;
+  color: #475569;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.inbox-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}

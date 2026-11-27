@@ -30,7 +30,8 @@ let hasSynced = false;
 export const syncCloudinaryTime = () => {
   return new Promise((resolve) => {
     https
-      .get("https://api.cloudinary.com", (res) => {
+      .get("https://api.cloudinary.com", { agent: false }, (res) => {
+        res.resume();
         if (res.headers.date) {
           const serverTime = new Date(res.headers.date).getTime();
           const localTime = Date.now();

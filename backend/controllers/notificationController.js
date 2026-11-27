@@ -258,12 +258,18 @@ export const clearReadNotifications = async (req, res) => {
         ? { $or: [{ recipient: req.user.id }, { recipient: null }] }
         : { recipient: req.user.id };
 
-    await Notification.deleteMany({
-      ...recipientFilter,
-      read: true,
-    });
+    const clearAll = req.query.all === "true";
+    const deleteFilter = clearAll
+      ? recipientFilter
+      : { ...recipientFilter, read: true };
 
-    return res.status(200).json({ message: "All read notifications cleared" });
+    await Notification.deleteMany(deleteFilter);
+
+    return res.status(200).json({
+      message: clearAll
+        ? "All notifications cleared"
+        : "All read notifications cleared",
+    });
   } catch (error) {
     console.error("Clear Read Notifications Error:", error);
     return res.status(500).json({ message: error.message });

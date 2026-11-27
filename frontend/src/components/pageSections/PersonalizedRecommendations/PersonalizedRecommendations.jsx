@@ -275,7 +275,7 @@ const PersonalizedRecommendations = () => {
                     }}
                   >
                     <FiShoppingCart size={14} />
-                    <span>Quick Add</span>
+                    <span>Add to cart</span>
                   </button>
                 </div>
               </div>

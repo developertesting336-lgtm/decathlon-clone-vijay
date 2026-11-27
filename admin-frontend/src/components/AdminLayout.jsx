@@ -21,10 +21,14 @@ import {
   MdRateReview,
   MdStraighten,
   MdNotificationsActive,
+  MdAdminPanelSettings,
+  MdDevices,
+  MdHistory,
 } from "react-icons/md";
 
 import api from "../api/axios";
 import socket from "../socket/socket";
+import { hasPermission, ROLE_LABELS } from "../utils/rbac";
 import "../styles/AdminLayout.css";
 import DecathlonLogo from "./DecathlonLogo";
 import AdminNotificationBell from "./AdminNotificationBell";
@@ -38,6 +42,7 @@ const AdminLayout = ({ children }) => {
   const location = useLocation();
 
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [sidebarTooltip, setSidebarTooltip] = useState(null);
 
   const [adminUser, setAdminUser] = useState(() => {
     try {
@@ -130,12 +135,61 @@ const AdminLayout = ({ children }) => {
   const isCouponsActive = location.pathname.startsWith("/coupons");
   const isOffersActive = location.pathname.startsWith("/offers");
   const isUsersActive = location.pathname.startsWith("/users");
+  const isRolesActive = location.pathname.startsWith("/roles");
+  const isAuditActive = location.pathname.startsWith("/audit-logs");
+  const isSessionsActive = location.pathname.startsWith("/sessions");
   const isBannersActive = location.pathname.startsWith("/banners");
   const isAiActive = location.pathname.startsWith("/ai-knowledge");
   const isSupportActive =
     location.pathname.startsWith("/admin/support") ||
     location.pathname.startsWith("/support");
   const isProfileActive = location.pathname.startsWith("/profile");
+
+  const canDashboard = hasPermission(adminUser, "dashboard", "view");
+  const canNotifications = hasPermission(adminUser, "notifications", "view");
+  const canProducts = hasPermission(adminUser, "products", "view");
+  const canCategories = hasPermission(adminUser, "categories", "view");
+  const canSizeGuides = hasPermission(adminUser, "sizeGuides", "view");
+  const canReviews = hasPermission(adminUser, "reviews", "view");
+  const canStockAlerts = hasPermission(adminUser, "stockAlerts", "view");
+  const canOrders = hasPermission(adminUser, "orders", "view");
+  const canCoupons = hasPermission(adminUser, "coupons", "view");
+  const canOffers = hasPermission(adminUser, "offers", "view");
+  const canBanners = hasPermission(adminUser, "banners", "view");
+  const canAi = hasPermission(adminUser, "aiKnowledge", "view");
+  const canSupport = hasPermission(adminUser, "support", "view");
+  const canUsers = hasPermission(adminUser, "users", "view");
+  const canManageRoles = hasPermission(adminUser, "users", "manageRoles");
+  const canAuditLogs = hasPermission(adminUser, "auditLogs", "view");
+  const canSessions = hasPermission(adminUser, "sessions", "view");
+
+  const hasCatalogSection =
+    canProducts || canCategories || canSizeGuides || canReviews || canStockAlerts;
+  const hasCommerceSection = canOrders || canCoupons || canOffers || canBanners;
+  const hasIntelligenceSection = canAi || canSupport;
+
+  useEffect(() => {
+    if (sidebarOpen) {
+      setSidebarTooltip(null);
+    }
+  }, [sidebarOpen]);
+
+  const handleSidebarMouseOver = (e) => {
+    if (sidebarOpen) return;
+    const btn = e.target.closest("button[title]");
+    if (!btn) {
+      setSidebarTooltip(null);
+      return;
+    }
+    const text = btn.getAttribute("title");
+    if (!text) return;
+    const rect = btn.getBoundingClientRect();
+    setSidebarTooltip({
+      text,
+      top: rect.top + rect.height / 2,
+      left: rect.right + 10,
+    });
+  };
 
   return (
     <div
@@ -151,7 +205,11 @@ const AdminLayout = ({ children }) => {
         />
       )}
 
-      <aside className="admin-sidebar">
+      <aside
+        className="admin-sidebar"
+        onMouseOver={handleSidebarMouseOver}
+        onMouseLeave={() => setSidebarTooltip(null)}
+      >
         <div className="sidebar-header">
           {sidebarOpen ? (
             <>
@@ -192,169 +250,241 @@ const AdminLayout = ({ children }) => {
 
         <nav className="sidebar-menu">
           {/* SECTION: OVERVIEW */}
-          {sidebarOpen && <span className="nav-group-title">OVERVIEW</span>}
+          {sidebarOpen && (canDashboard || canNotifications) && (
+            <span className="nav-group-title">OVERVIEW</span>
+          )}
 
-          <button
-            type="button"
-            className={isActive("/dashboard") ? "active" : ""}
-            onClick={() => handleNav("/dashboard")}
-            title="Dashboard Overview"
-          >
-            <MdDashboard />
-            {sidebarOpen && <span>Dashboard</span>}
-          </button>
+          {canDashboard && (
+            <button
+              type="button"
+              className={isActive("/dashboard") ? "active" : ""}
+              onClick={() => handleNav("/dashboard")}
+              title="Dashboard Overview"
+            >
+              <MdDashboard />
+              {sidebarOpen && <span>Dashboard</span>}
+            </button>
+          )}
 
-          <button
-            type="button"
-            className={isNotificationsActive ? "active" : ""}
-            onClick={() => handleNav("/notifications")}
-            title="Notification Inbox"
-          >
-            <div className="sidebar-icon-wrap">
-              <MdNotifications />
-              {unreadNotifications > 0 && <span className="sidebar-dot-badge" />}
-            </div>
-            {sidebarOpen && (
-              <span className="sidebar-label-with-pill">
-                <span>Notifications</span>
-                {unreadNotifications > 0 && (
-                  <span className="sidebar-unread-pill">{unreadNotifications}</span>
-                )}
-              </span>
-            )}
-          </button>
+          {canNotifications && (
+            <button
+              type="button"
+              className={isNotificationsActive ? "active" : ""}
+              onClick={() => handleNav("/notifications")}
+              title="Notification Inbox"
+            >
+              <div className="sidebar-icon-wrap">
+                <MdNotifications />
+                {unreadNotifications > 0 && <span className="sidebar-dot-badge" />}
+              </div>
+              {sidebarOpen && (
+                <span className="sidebar-label-with-pill">
+                  <span>Notifications</span>
+                  {unreadNotifications > 0 && (
+                    <span className="sidebar-unread-pill">{unreadNotifications}</span>
+                  )}
+                </span>
+              )}
+            </button>
+          )}
 
           {/* SECTION: CATALOG */}
-          {sidebarOpen && <span className="nav-group-title">CATALOG</span>}
+          {sidebarOpen && hasCatalogSection && (
+            <span className="nav-group-title">CATALOG</span>
+          )}
 
-          <button
-            type="button"
-            className={isProductsActive ? "active" : ""}
-            onClick={() => handleNav("/products")}
-            title="Manage Products"
-          >
-            <MdInventory2 />
-            {sidebarOpen && <span>Products</span>}
-          </button>
+          {canProducts && (
+            <button
+              type="button"
+              className={isProductsActive ? "active" : ""}
+              onClick={() => handleNav("/products")}
+              title="Manage Products"
+            >
+              <MdInventory2 />
+              {sidebarOpen && <span>Products</span>}
+            </button>
+          )}
 
-          <button
-            type="button"
-            className={isCategoriesActive ? "active" : ""}
-            onClick={() => handleNav("/categories")}
-            title="Manage Categories"
-          >
-            <MdCategory />
-            {sidebarOpen && <span>Categories</span>}
-          </button>
+          {canCategories && (
+            <button
+              type="button"
+              className={isCategoriesActive ? "active" : ""}
+              onClick={() => handleNav("/categories")}
+              title="Manage Categories"
+            >
+              <MdCategory />
+              {sidebarOpen && <span>Categories</span>}
+            </button>
+          )}
 
-          <button
-            type="button"
-            className={isSizeGuidesActive ? "active" : ""}
-            onClick={() => handleNav("/size-guides")}
-            title="Manage Size Guides"
-          >
-            <MdStraighten />
-            {sidebarOpen && <span>Size Guides</span>}
-          </button>
+          {canSizeGuides && (
+            <button
+              type="button"
+              className={isSizeGuidesActive ? "active" : ""}
+              onClick={() => handleNav("/size-guides")}
+              title="Manage Size Guides"
+            >
+              <MdStraighten />
+              {sidebarOpen && <span>Size Guides</span>}
+            </button>
+          )}
 
-          <button
-            type="button"
-            className={isReviewsActive ? "active" : ""}
-            onClick={() => handleNav("/reviews")}
-            title="Customer Product Reviews"
-          >
-            <MdRateReview />
-            {sidebarOpen && <span>Reviews</span>}
-          </button>
+          {canReviews && (
+            <button
+              type="button"
+              className={isReviewsActive ? "active" : ""}
+              onClick={() => handleNav("/reviews")}
+              title="Customer Product Reviews"
+            >
+              <MdRateReview />
+              {sidebarOpen && <span>Reviews</span>}
+            </button>
+          )}
 
-          <button
-            type="button"
-            className={isStockAlertsActive ? "active" : ""}
-            onClick={() => handleNav("/stock-alerts")}
-            title="Restock Alert Subscribers"
-          >
-            <MdNotificationsActive />
-            {sidebarOpen && <span>Stock Alerts</span>}
-          </button>
+          {canStockAlerts && (
+            <button
+              type="button"
+              className={isStockAlertsActive ? "active" : ""}
+              onClick={() => handleNav("/stock-alerts")}
+              title="Restock Alert Subscribers"
+            >
+              <MdNotificationsActive />
+              {sidebarOpen && <span>Stock Alerts</span>}
+            </button>
+          )}
 
           {/* SECTION: COMMERCE & SALES */}
-          {sidebarOpen && <span className="nav-group-title">COMMERCE</span>}
+          {sidebarOpen && hasCommerceSection && (
+            <span className="nav-group-title">COMMERCE</span>
+          )}
 
-          <button
-            type="button"
-            className={isOrdersActive ? "active" : ""}
-            onClick={() => handleNav("/orders")}
-            title="Customer Orders"
-          >
-            <MdShoppingBag />
-            {sidebarOpen && <span>Orders</span>}
-          </button>
+          {canOrders && (
+            <button
+              type="button"
+              className={isOrdersActive ? "active" : ""}
+              onClick={() => handleNav("/orders")}
+              title="Customer Orders"
+            >
+              <MdShoppingBag />
+              {sidebarOpen && <span>Orders</span>}
+            </button>
+          )}
 
-          <button
-            type="button"
-            className={isCouponsActive ? "active" : ""}
-            onClick={() => handleNav("/coupons")}
-            title="Discount Coupons"
-          >
-            <MdLocalOffer />
-            {sidebarOpen && <span>Coupons</span>}
-          </button>
+          {canCoupons && (
+            <button
+              type="button"
+              className={isCouponsActive ? "active" : ""}
+              onClick={() => handleNav("/coupons")}
+              title="Discount Coupons"
+            >
+              <MdLocalOffer />
+              {sidebarOpen && <span>Coupons</span>}
+            </button>
+          )}
 
-          <button
-            type="button"
-            className={isOffersActive ? "active" : ""}
-            onClick={() => handleNav("/offers")}
-            title="Promotional Offers & Deals"
-          >
-            <MdFlashOn />
-            {sidebarOpen && <span>Offers</span>}
-          </button>
+          {canOffers && (
+            <button
+              type="button"
+              className={isOffersActive ? "active" : ""}
+              onClick={() => handleNav("/offers")}
+              title="Promotional Offers & Deals"
+            >
+              <MdFlashOn />
+              {sidebarOpen && <span>Offers</span>}
+            </button>
+          )}
 
-          <button
-            type="button"
-            className={isBannersActive ? "active" : ""}
-            onClick={() => handleNav("/banners")}
-            title="Hero & Category Banners"
-          >
-            <MdImage />
-            {sidebarOpen && <span>Banners</span>}
-          </button>
+          {canBanners && (
+            <button
+              type="button"
+              className={isBannersActive ? "active" : ""}
+              onClick={() => handleNav("/banners")}
+              title="Hero & Category Banners"
+            >
+              <MdImage />
+              {sidebarOpen && <span>Banners</span>}
+            </button>
+          )}
 
           {/* SECTION: INTELLIGENCE */}
-          {sidebarOpen && <span className="nav-group-title">INTELLIGENCE</span>}
+          {sidebarOpen && hasIntelligenceSection && (
+            <span className="nav-group-title">INTELLIGENCE</span>
+          )}
 
-          <button
-            type="button"
-            className={isAiActive ? "active" : ""}
-            onClick={() => handleNav("/ai-knowledge")}
-            title="Gemini AI Shopping Knowledge"
-          >
-            <MdSmartToy />
-            {sidebarOpen && <span>AI Knowledge</span>}
-          </button>
+          {canAi && (
+            <button
+              type="button"
+              className={isAiActive ? "active" : ""}
+              onClick={() => handleNav("/ai-knowledge")}
+              title="Gemini AI Shopping Knowledge"
+            >
+              <MdSmartToy />
+              {sidebarOpen && <span>AI Knowledge</span>}
+            </button>
+          )}
 
-          <button
-            type="button"
-            className={isSupportActive ? "active" : ""}
-            onClick={() => handleNav("/admin/support")}
-            title="Help Center Categories, FAQs & Tickets"
-          >
-            <MdHelpCenter />
-            {sidebarOpen && <span>Support</span>}
-          </button>
+          {canSupport && (
+            <button
+              type="button"
+              className={isSupportActive ? "active" : ""}
+              onClick={() => handleNav("/admin/support")}
+              title="Help Center Categories, FAQs & Tickets"
+            >
+              <MdHelpCenter />
+              {sidebarOpen && <span>Support</span>}
+            </button>
+          )}
 
           {/* SECTION: SETTINGS */}
           {sidebarOpen && <span className="nav-group-title">ADMINISTRATION</span>}
 
-          <button
-            type="button"
-            className={isUsersActive ? "active" : ""}
-            onClick={() => handleNav("/users")}
-            title="Customer Directory"
-          >
-            <MdPeople />
-            {sidebarOpen && <span>Users</span>}
-          </button>
+          {canUsers && (
+            <button
+              type="button"
+              className={isUsersActive ? "active" : ""}
+              onClick={() => handleNav("/users")}
+              title="Customer Directory"
+            >
+              <MdPeople />
+              {sidebarOpen && <span>Users</span>}
+            </button>
+          )}
+
+          {canManageRoles && (
+            <button
+              type="button"
+              className={isRolesActive ? "active" : ""}
+              onClick={() => handleNav("/roles")}
+              title="Staff Roles & Granular Permissions"
+            >
+              <MdAdminPanelSettings />
+              {sidebarOpen && <span>Roles & Permissions</span>}
+            </button>
+          )}
+
+          {canAuditLogs && (
+            <button
+              type="button"
+              className={isAuditActive ? "active" : ""}
+              onClick={() => handleNav("/audit-logs")}
+              title="Audit Logs & IP Tracking"
+            >
+              <MdHistory />
+              {sidebarOpen && <span>Audit Logs</span>}
+            </button>
+          )}
+
+          {canSessions && (
+            <button
+              type="button"
+              className={isSessionsActive ? "active" : ""}
+              onClick={() => handleNav("/sessions")}
+              title="Active Sessions & Forced Logout"
+            >
+              <MdDevices />
+              {sidebarOpen && <span>Sessions</span>}
+            </button>
+          )}
 
           <button
             type="button"
@@ -373,6 +503,16 @@ const AdminLayout = ({ children }) => {
           {sidebarOpen && <span>Logout</span>}
         </button>
       </aside>
+
+      {!sidebarOpen && sidebarTooltip && (
+        <div
+          className="sidebar-floating-tooltip"
+          style={{ top: sidebarTooltip.top, left: sidebarTooltip.left }}
+          role="tooltip"
+        >
+          {sidebarTooltip.text}
+        </div>
+      )}
 
       <main className="admin-content">
         <header className="admin-topbar">
@@ -439,7 +579,9 @@ const AdminLayout = ({ children }) => {
 
               <div className="admin-user-info">
                 <strong className="admin-user-name">{adminUser?.name || "Vijay"}</strong>
-                <span className="admin-user-role">{adminUser?.role || "admin"} • Profile</span>
+                <span className="admin-user-role">
+                  {ROLE_LABELS[adminUser?.role] || adminUser?.role || "Admin"} • Profile
+                </span>
               </div>
             </div>
           </div>

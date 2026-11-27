@@ -113,6 +113,16 @@ const productSchema = new mongoose.Schema(
       },
     ],
 
+    variants: [
+      {
+        color: { type: String, trim: true, default: "" },
+        size: { type: String, trim: true, default: "" },
+        price: { type: Number, min: 0, default: 0 },
+        stock: { type: Number, min: 0, default: 0 },
+        sku: { type: String, trim: true, default: "" },
+      },
+    ],
+
     discountPercent: {
       type: Number,
       default: 0,
@@ -148,6 +158,13 @@ const productSchema = new mongoose.Schema(
     isActive: {
       type: Boolean,
       default: true,
+    },
+
+    status: {
+      type: String,
+      enum: ["active", "draft", "archived"],
+      default: "active",
+      index: true,
     },
 
     lowStockNotified: {

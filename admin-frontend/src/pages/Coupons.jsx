@@ -157,7 +157,7 @@ const Coupons = () => {
         case "ACTIVE":
           return coupon.isActive && !expired;
         case "INACTIVE":
-          return !coupon.isActive;
+          return !coupon.isActive && !expired;
         case "EXPIRED":
           return expired;
         case "PERCENTAGE":
@@ -686,7 +686,9 @@ const Coupons = () => {
                       {/* Code */}
                       <td>
                         <div className="coupon-code-cell">
-                          <strong className="code-text">{coupon.code}</strong>
+                          <strong className="code-text" title={coupon.code}>
+                            {coupon.code}
+                          </strong>
                           <button
                             type="button"
                             className="copy-code-btn"
@@ -733,46 +735,58 @@ const Coupons = () => {
                         {coupon.maximumDiscount > 0 ? (
                           `₹${Number(coupon.maximumDiscount).toLocaleString("en-IN")}`
                         ) : (
-                          <span className="text-muted">—</span>
+                          <span className="text-muted no-limit-text" title="No maximum discount cap">
+                            No Limit
+                          </span>
                         )}
                       </td>
 
                       {/* Distribution */}
                       <td>
-                        <span className={`dist-badge dist-${coupon.distributionType || "global"}`}>
-                          {coupon.distributionType === "new_user"
-                            ? `New (${coupon.newUserDays || 7}d)`
-                            : coupon.distributionType === "inactive_user"
-                            ? `Inactive (${coupon.inactiveDays || 30}d)`
-                            : coupon.distributionType === "selected_users"
-                            ? `Selected (${coupon.assignedUsers?.length || 0})`
-                            : coupon.distributionType === "category_based"
-                            ? `Category (${coupon.categories?.length || 0})`
-                            : coupon.distributionType === "product_based"
-                            ? `Product (${coupon.products?.length || 0})`
-                            : coupon.distributionType === "user_group"
-                            ? (() => {
-                                const rawGroup =
-                                  coupon.eligibilityRules?.userGroup ||
-                                  coupon.eligibilityRules?.group;
-                                const groupMap = {
-                                  all_users: "All Users",
-                                  new_users: "New Users",
-                                  returning_users: "Returning Users",
-                                  frequent_buyers: "Frequent Buyers",
-                                  high_value_customers: "High Value",
-                                  inactive_customers: "Inactive",
-                                  custom: "Custom",
-                                };
-                                const gName =
-                                  groupMap[rawGroup] ||
-                                  (rawGroup ? rawGroup.replace("_", " ") : "Segment");
-                                return `User Group (${gName})`;
-                              })()
-                            : coupon.distributionType === "global" || !coupon.distributionType
-                            ? "Global"
-                            : coupon.distributionType.replace("_", " ")}
-                        </span>
+                        {(() => {
+                          const rawGroup =
+                            coupon.eligibilityRules?.userGroup ||
+                            coupon.eligibilityRules?.group;
+                          const groupMap = {
+                            all_users: "All Users",
+                            new_users: "New Users",
+                            returning_users: "Returning",
+                            frequent_buyers: "Frequent Buyers",
+                            high_value_customers: "High Value",
+                            inactive_customers: "Inactive",
+                            custom: "Custom",
+                          };
+                          const gName =
+                            groupMap[rawGroup] ||
+                            (rawGroup ? rawGroup.replace("_", " ") : "Segment");
+                          const fullTitle =
+                            coupon.distributionType === "user_group"
+                              ? `User Group (${gName})`
+                              : undefined;
+
+                          return (
+                            <span
+                              className={`dist-badge dist-${coupon.distributionType || "global"}`}
+                              title={fullTitle}
+                            >
+                              {coupon.distributionType === "new_user"
+                                ? `New (${coupon.newUserDays || 7}d)`
+                                : coupon.distributionType === "inactive_user"
+                                ? `Inactive (${coupon.inactiveDays || 30}d)`
+                                : coupon.distributionType === "selected_users"
+                                ? `Selected (${coupon.assignedUsers?.length || 0})`
+                                : coupon.distributionType === "category_based"
+                                ? `Category (${coupon.categories?.length || 0})`
+                                : coupon.distributionType === "product_based"
+                                ? `Product (${coupon.products?.length || 0})`
+                                : coupon.distributionType === "user_group"
+                                ? gName
+                                : coupon.distributionType === "global" || !coupon.distributionType
+                                ? "Global"
+                                : coupon.distributionType.replace("_", " ")}
+                            </span>
+                          );
+                        })()}
                       </td>
 
                       {/* Per-User Limit */}
@@ -817,31 +831,41 @@ const Coupons = () => {
 
                       {/* Status */}
                       <td>
-                        <button
-                          type="button"
-                          className={`status-toggle-btn ${
-                            coupon.isActive ? "status-active" : "status-inactive"
-                          }`}
-                          onClick={() => handleToggleActive(coupon)}
-                          disabled={togglingId === coupon._id}
-                          title={
-                            coupon.isActive
-                              ? "Click to deactivate coupon"
-                              : "Click to activate coupon"
-                          }
-                        >
-                          {coupon.isActive ? (
-                            <>
-                              <span className="status-dot dot-active" />
-                              <span>Active</span>
-                            </>
-                          ) : (
-                            <>
-                              <span className="status-dot dot-inactive" />
-                              <span>Inactive</span>
-                            </>
-                          )}
-                        </button>
+                        {expired ? (
+                          <span
+                            className="status-toggle-btn status-expired"
+                            title="Coupon has expired — update expiry date to reactivate"
+                          >
+                            <span className="status-dot dot-expired" />
+                            <span>Expired</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className={`status-toggle-btn ${
+                              coupon.isActive ? "status-active" : "status-inactive"
+                            }`}
+                            onClick={() => handleToggleActive(coupon)}
+                            disabled={togglingId === coupon._id}
+                            title={
+                              coupon.isActive
+                                ? "Click to deactivate coupon"
+                                : "Click to activate coupon"
+                            }
+                          >
+                            {coupon.isActive ? (
+                              <>
+                                <span className="status-dot dot-active" />
+                                <span>Active</span>
+                              </>
+                            ) : (
+                              <>
+                                <span className="status-dot dot-inactive" />
+                                <span>Inactive</span>
+                              </>
+                            )}
+                          </button>
+                        )}
                       </td>
 
                       {/* Actions */}

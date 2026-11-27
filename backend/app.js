@@ -43,6 +43,8 @@ import recentlyViewedRoutes from "./routes/recentlyViewedRoutes.js";
 import recommendationRoutes from "./routes/recommendationRoutes.js";
 import visualSearchRoutes from "./routes/visualSearchRoutes.js";
 import tryOnRoutes from "./routes/tryOnRoutes.js";
+import auditRoutes from "./routes/auditRoutes.js";
+import sessionRoutes from "./routes/sessionRoutes.js";
 import { seedAiKnowledge } from "./seedAiKnowledge.js";
 import { seedSupportData } from "./seedSupportData.js";
 
@@ -246,6 +248,9 @@ app.use("/recently-viewed", recentlyViewedRoutes);
 
 app.use("/api/recommendations", recommendationRoutes);
 app.use("/recommendations", recommendationRoutes);
+
+app.use("/api/audit-logs", auditRoutes);
+app.use("/api/sessions", sessionRoutes);
 
 app.use("/products", productRoutes);
 

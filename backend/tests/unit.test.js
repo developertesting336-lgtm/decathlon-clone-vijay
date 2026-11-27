@@ -3,9 +3,40 @@ import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
 import Order from "../models/Order.js";
 import Otp from "../models/Otp.js";
+import Product from "../models/Product.js";
+import Category from "../models/Category.js";
+import Review from "../models/Review.js";
 import { isRequestAdmin } from "../middleware/authMiddleware.js";
 import { generateCardNumberForUser } from "../controllers/userController.js";
 import { resolveSupportIssueType, createSupportRequest } from "../services/aiSupportService.js";
+import {
+  checkVerifiedPurchase,
+  moderateReview,
+  bulkModerateReviews,
+  replyToReview,
+} from "../controllers/reviewController.js";
+import { bulkUpdateProducts } from "../controllers/productController.js";
+import { bulkUpdateCategories } from "../controllers/categoryController.js";
+import {
+  ROLE_PRESETS,
+  isStaffRole,
+  sanitizePermissions,
+  resolveEffectivePermissions,
+  hasPermission,
+} from "../config/permissions.js";
+import { requirePermission } from "../middleware/adminMiddleware.js";
+import User from "../models/User.js";
+import AuditLog from "../models/AuditLog.js";
+import AdminSession from "../models/AdminSession.js";
+import {
+  generateBase32Secret,
+  generateTotpAt,
+  verifyTotpToken,
+  generateBackupCodes,
+  hashBackupCode,
+} from "../utils/totpHelper.js";
+import { extractClientIp } from "../utils/auditLogger.js";
+import { parseDeviceLabel } from "../utils/sessionHelper.js";
 
 test("Order model accepts COD, CARD, UPI, NETBANKING, and PAYLATER payment methods", () => {
   const validMethods = ["COD", "CARD", "UPI", "NETBANKING", "PAYLATER"];
@@ -117,4 +148,361 @@ test("createSupportRequest rejects unauthenticated or invalid orderId attachment
   });
   assert.equal(guestOrderRes.success, false);
   assert.equal(guestOrderRes.statusCode, 401);
+});
+
+test("Review model supports up to 5 photos and verified purchase metadata", () => {
+  const validReview = new Review({
+    product: "650000000000000000000002",
+    user: "650000000000000000000001",
+    rating: 5,
+    comment: "Great trail shoes!",
+    isVerifiedPurchase: true,
+    verifiedOrder: "650000000000000000000003",
+    images: [
+      "https://example.com/1.jpg",
+      "https://example.com/2.jpg",
+      "https://example.com/3.jpg",
+      "https://example.com/4.jpg",
+      "https://example.com/5.jpg",
+    ],
+  });
+  assert.equal(validReview.validateSync(), undefined);
+
+  const tooManyPhotos = new Review({
+    product: "650000000000000000000002",
+    user: "650000000000000000000001",
+    rating: 4,
+    comment: "Too many photos",
+    images: ["1", "2", "3", "4", "5", "6"],
+  });
+  const err = tooManyPhotos.validateSync();
+  assert.ok(err?.errors?.images, "Expected validation error when exceeding 5 photos");
+});
+
+test("checkVerifiedPurchase requires delivered non-failed order", async () => {
+  const missingResult = await checkVerifiedPurchase(null, "650000000000000000000002");
+  assert.deepEqual(missingResult, { isVerifiedPurchase: false, verifiedOrder: null });
+
+  const originalFindOne = Order.findOne;
+  let capturedQuery = null;
+  Order.findOne = (query) => {
+    capturedQuery = query;
+    return {
+      sort: () => ({
+        select: () => ({
+          lean: async () => ({ _id: "650000000000000000000077" }),
+        }),
+      }),
+    };
+  };
+
+  try {
+    const res = await checkVerifiedPurchase(
+      "650000000000000000000001",
+      "650000000000000000000002"
+    );
+    assert.equal(capturedQuery.orderStatus, "delivered");
+    assert.deepEqual(capturedQuery.paymentStatus, { $ne: "failed" });
+    assert.equal(res.isVerifiedPurchase, true);
+    assert.equal(res.verifiedOrder, "650000000000000000000077");
+  } finally {
+    Order.findOne = originalFindOne;
+  }
+});
+
+test("Review moderationStatus defaults to approved and rejects invalid statuses", async () => {
+  const review = new Review({
+    product: "650000000000000000000002",
+    user: "650000000000000000000001",
+    rating: 5,
+    comment: "Solid quality",
+  });
+  assert.equal(review.moderationStatus, "approved");
+  assert.equal(review.validateSync(), undefined);
+
+  review.moderationStatus = "invalid_status";
+  const err = review.validateSync();
+  assert.ok(err?.errors?.moderationStatus, "Expected validation error for invalid moderationStatus");
+
+  let statusCode = null;
+  let body = null;
+  const mockRes = {
+    status(code) {
+      statusCode = code;
+      return this;
+    },
+    json(payload) {
+      body = payload;
+      return this;
+    },
+  };
+  await moderateReview(
+    { params: { reviewId: "650000000000000000000010" }, body: { status: "bogus" } },
+    mockRes
+  );
+  assert.equal(statusCode, 400);
+  assert.equal(body.success, false);
+});
+
+test("bulkModerateReviews and replyToReview reject invalid inputs", async () => {
+  let statusCode = null;
+  let body = null;
+  const mockRes = {
+    status(code) {
+      statusCode = code;
+      return this;
+    },
+    json(payload) {
+      body = payload;
+      return this;
+    },
+  };
+
+  await bulkModerateReviews({ body: { reviewIds: [], action: "approve" } }, mockRes);
+  assert.equal(statusCode, 400);
+  assert.equal(body.success, false);
+
+  await bulkModerateReviews(
+    { body: { reviewIds: ["650000000000000000000010"], action: "invalid" } },
+    mockRes
+  );
+  assert.equal(statusCode, 400);
+  assert.equal(body.success, false);
+
+  await replyToReview(
+    { params: { reviewId: "not-valid-id" }, body: { message: "Thanks!" } },
+    mockRes
+  );
+  assert.equal(statusCode, 400);
+  assert.equal(body.success, false);
+});
+
+test("bulkUpdateProducts validates productIds, action, stock, and category", async () => {
+  let statusCode = null;
+  let body = null;
+  const mockRes = {
+    status(code) {
+      statusCode = code;
+      return this;
+    },
+    json(payload) {
+      body = payload;
+      return this;
+    },
+  };
+
+  await bulkUpdateProducts({ body: { productIds: [], action: "activate" } }, mockRes);
+  assert.equal(statusCode, 400);
+
+  await bulkUpdateProducts(
+    { body: { productIds: ["650000000000000000000010"], action: "stock", value: -5 } },
+    mockRes
+  );
+  assert.equal(statusCode, 400);
+
+  await bulkUpdateProducts(
+    { body: { productIds: ["650000000000000000000010"], action: "category", value: "bad-id" } },
+    mockRes
+  );
+  assert.equal(statusCode, 400);
+
+  await bulkUpdateProducts(
+    { body: { productIds: ["650000000000000000000010"], action: "unknown" } },
+    mockRes
+  );
+  assert.equal(statusCode, 400);
+});
+
+test("Product model supports variants matrix and active/draft/archived status", () => {
+  const product = new Product({
+    name: "Kalenji Run Shoe",
+    description: "<p>Breathable running shoe</p>",
+    price: 1999,
+    discountPercent: 20,
+    discountPrice: 1599.2,
+    status: "draft",
+    isActive: false,
+    variants: [
+      { color: "Black", size: "7", price: 1599.2, stock: 10, sku: "KRS-BLK-7" },
+      { color: "Blue", size: "8", price: 1599.2, stock: 5, sku: "KRS-BLU-8" },
+    ],
+  });
+  assert.equal(product.validateSync(), undefined);
+  assert.equal(product.variants.length, 2);
+
+  product.status = "invalid_status";
+  const err = product.validateSync();
+  assert.ok(err?.errors?.status, "Expected validation error for unsupported product status");
+});
+
+test("Category model supports slug, parentCategory, subcategories and bulkUpdateCategories validates inputs", async () => {
+  const cat = new Category({
+    name: "Running Shoes",
+    slug: "running-shoes",
+    parentCategory: "650000000000000000000010",
+    subcategories: ["Road Running", "Trail Running"],
+  });
+  assert.equal(cat.validateSync(), undefined);
+  assert.equal(cat.slug, "running-shoes");
+  assert.equal(cat.subcategories.length, 2);
+
+  let statusCode = null;
+  const mockRes = {
+    status(code) {
+      statusCode = code;
+      return this;
+    },
+    json() {
+      return this;
+    },
+  };
+
+  await bulkUpdateCategories({ body: { categoryIds: [], action: "activate" } }, mockRes);
+  assert.equal(statusCode, 400);
+
+  await bulkUpdateCategories(
+    { body: { categoryIds: ["650000000000000000000010"], action: "invalid" } },
+    mockRes
+  );
+  assert.equal(statusCode, 400);
+});
+
+test("RBAC permissions resolve role presets, custom overrides, and admin bypass", () => {
+  assert.equal(isStaffRole("admin"), true);
+  assert.equal(isStaffRole("manager"), true);
+  assert.equal(isStaffRole("support"), true);
+  assert.equal(isStaffRole("fulfillment"), true);
+  assert.equal(isStaffRole("finance"), true);
+  assert.equal(isStaffRole("user"), false);
+
+  assert.equal(hasPermission({ role: "admin" }, "users", "manageRoles"), true);
+  assert.equal(hasPermission({ role: "user" }, "products", "view"), false);
+
+  const supportUser = { role: "support" };
+  assert.equal(hasPermission(supportUser, "support", "reply"), true);
+  assert.equal(hasPermission(supportUser, "products", "delete"), false);
+
+  const sanitized = sanitizePermissions({
+    products: ["create", "invalidAction", "create"],
+    unknownModule: ["view"],
+  });
+  assert.deepEqual(sanitized, { products: ["create"] });
+
+  const overriddenSupport = {
+    role: "support",
+    permissions: { products: ["view", "edit"] },
+  };
+  const effective = resolveEffectivePermissions(overriddenSupport);
+  assert.deepEqual(effective.products, ["view", "edit"]);
+  assert.equal(hasPermission(overriddenSupport, "products", "edit"), true);
+  assert.equal(ROLE_PRESETS.finance.orders.includes("view"), true);
+});
+
+test("requirePermission middleware enforces 401, 403, and next() on authorized requests", () => {
+  const middleware = requirePermission("products", "delete");
+  const createRes = () => {
+    const res = { statusCode: 200, body: null };
+    res.status = (code) => {
+      res.statusCode = code;
+      return res;
+    };
+    res.json = (payload) => {
+      res.body = payload;
+      return res;
+    };
+    return res;
+  };
+
+  // Unauthenticated -> 401
+  const res401 = createRes();
+  let nextCalled = false;
+  middleware({}, res401, () => {
+    nextCalled = true;
+  });
+  assert.equal(res401.statusCode, 401);
+  assert.equal(nextCalled, false);
+
+  // Non-staff / unauthorized staff -> 403
+  const res403 = createRes();
+  middleware({ user: { role: "finance" } }, res403, () => {
+    nextCalled = true;
+  });
+  assert.equal(res403.statusCode, 403);
+  assert.equal(nextCalled, false);
+
+  // Authorized role -> next()
+  const res200 = createRes();
+  middleware({ user: { role: "manager" } }, res200, () => {
+    nextCalled = true;
+  });
+  assert.equal(nextCalled, true);
+});
+
+test("Sensitive refund permission is restricted to admin, manager, and finance roles", () => {
+  assert.equal(hasPermission({ role: "admin" }, "orders", "refund"), true);
+  assert.equal(hasPermission({ role: "manager" }, "orders", "refund"), true);
+  assert.equal(hasPermission({ role: "finance" }, "orders", "refund"), true);
+  assert.equal(hasPermission({ role: "support" }, "orders", "refund"), false);
+  assert.equal(hasPermission({ role: "fulfillment" }, "orders", "refund"), false);
+  assert.equal(hasPermission({ role: "admin" }, "auditLogs", "view"), true);
+  assert.equal(hasPermission({ role: "admin" }, "sessions", "revoke"), true);
+});
+
+test("Invited staff User validates without password while active staff requires password", () => {
+  const invitedStaff = new User({
+    name: "Invited Member",
+    email: "invite@decathlon.com",
+    role: "support",
+    accountStatus: "invited",
+  });
+  assert.equal(invitedStaff.validateSync(), undefined);
+
+  const activeStaffNoPass = new User({
+    name: "Active Member",
+    email: "active@decathlon.com",
+    role: "support",
+    accountStatus: "active",
+  });
+  assert.ok(activeStaffNoPass.validateSync());
+});
+
+test("TOTP 2FA generates valid 6-digit codes and backup codes", () => {
+  const secret = generateBase32Secret(20);
+  assert.ok(secret.length >= 32);
+
+  const code = generateTotpAt(secret, Date.now());
+  assert.match(code, /^\d{6}$/);
+  assert.equal(verifyTotpToken(secret, code), true);
+  assert.equal(verifyTotpToken(secret, "000000") && code !== "000000", false);
+
+  const { plain, hashed } = generateBackupCodes(4);
+  assert.equal(plain.length, 4);
+  assert.equal(hashed.length, 4);
+  assert.equal(hashBackupCode(plain[0]), hashed[0]);
+});
+
+test("AuditLog, AdminSession, IP extraction, and device label parsing work cleanly", () => {
+  assert.equal(
+    extractClientIp({ headers: { "x-forwarded-for": "203.0.113.5, 10.0.0.1" } }),
+    "203.0.113.5"
+  );
+  assert.equal(extractClientIp({ ip: "::ffff:127.0.0.1" }), "127.0.0.1");
+  assert.equal(
+    parseDeviceLabel("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122.0.0.0"),
+    "Chrome on Windows"
+  );
+
+  const logDoc = new AuditLog({
+    action: "ORDER_REFUNDED",
+    module: "orders",
+    ipAddress: "203.0.113.5",
+  });
+  assert.equal(logDoc.validateSync(), undefined);
+
+  const sessionDoc = new AdminSession({
+    user: "650000000000000000000001",
+    tokenId: "test-jti-123",
+    expiresAt: new Date(Date.now() + 60000),
+  });
+  assert.equal(sessionDoc.validateSync(), undefined);
 });

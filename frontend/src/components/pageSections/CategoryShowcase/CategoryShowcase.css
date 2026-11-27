@@ -114,21 +114,21 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  min-height: 40px;
-  padding: 18px 6px 6px;
+  min-height: 48px;
+  padding: 22px 8px 8px;
   box-sizing: border-box;
   background: linear-gradient(
     to top,
-    rgba(0, 0, 0, 0.72) 0%,
-    rgba(0, 0, 0, 0.25) 60%,
+    rgba(0, 0, 0, 0.82) 0%,
+    rgba(0, 0, 0, 0.36) 55%,
     rgba(0, 0, 0, 0) 100%
   );
   color: #ffffff;
   font-size: 13px;
   font-weight: 700;
-  line-height: 1.15;
+  line-height: 1.2;
   text-align: center;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
   pointer-events: none;
 }
 

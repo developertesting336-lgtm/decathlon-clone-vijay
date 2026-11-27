@@ -7,38 +7,96 @@ import {
   getPriceHistory,
   updateProduct,
   deleteProduct,
+  bulkUpdateProducts,
   getRelatedProducts,
 } from "../controllers/productController.js";
 
 import authMiddleware from "../middleware/authMiddleware.js";
-import adminMiddleware from "../middleware/adminMiddleware.js";
+import { requirePermission } from "../middleware/adminMiddleware.js";
+import {
+  cacheResponse,
+  invalidateCacheOnSuccess,
+} from "../middleware/cacheMiddleware.js";
 import upload from "../middleware/uploadMiddleware.js";
 
 const router = express.Router();
 
-router.get("/:productId/related", getRelatedProducts);
+const ALLOWED_PRODUCT_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+]);
+const ALLOWED_PRODUCT_IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
+
+const uploadProductImages = (req, res, next) => {
+  upload.array("images", 5)(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({
+        success: false,
+        message: err.message || "Invalid image upload",
+      });
+    }
+    const files = Array.isArray(req.files) ? req.files : [];
+    for (const file of files) {
+      const mime = (file.mimetype || "").toLowerCase();
+      const name = file.originalname || "";
+      if (!ALLOWED_PRODUCT_IMAGE_MIMES.has(mime) && !ALLOWED_PRODUCT_IMAGE_EXT.test(name)) {
+        return res.status(400).json({
+          success: false,
+          message: `Unsupported image "${name}". Only JPG, PNG, and WEBP images are allowed.`,
+        });
+      }
+      if (/\.svg$/i.test(name) || mime === "image/svg+xml" || /\.gif$/i.test(name) || mime === "image/gif") {
+        return res.status(400).json({
+          success: false,
+          message: `SVG and GIF files are not allowed ("${name}"). Please upload JPG, PNG, or WEBP.`,
+        });
+      }
+    }
+    next();
+  });
+};
+
+router.get("/:productId/related", cacheResponse("products", 300), getRelatedProducts);
 router.get("/:id/price-history", getPriceHistory);
+
+router.post(
+  "/bulk",
+  authMiddleware,
+  requirePermission("products", "bulk"),
+  invalidateCacheOnSuccess("products", "categories"),
+  bulkUpdateProducts,
+);
 
 router.post(
   "/",
   authMiddleware,
-  adminMiddleware,
-  upload.array("images", 5),
+  requirePermission("products", "create"),
+  invalidateCacheOnSuccess("products", "categories"),
+  uploadProductImages,
   createProduct,
 );
 
-router.get("/", getProducts);
+router.get("/", cacheResponse("products", 300, { varyByAdmin: true }), getProducts);
 
-router.get("/:id", getProductById);
+router.get("/:id", cacheResponse("products", 300, { varyByAdmin: true }), getProductById);
 
 router.put(
   "/:id",
   authMiddleware,
-  adminMiddleware,
-  upload.array("images", 5),
+  requirePermission("products", "edit"),
+  invalidateCacheOnSuccess("products", "categories"),
+  uploadProductImages,
   updateProduct,
 );
 
-router.delete("/:id", authMiddleware, adminMiddleware, deleteProduct);
+router.delete(
+  "/:id",
+  authMiddleware,
+  requirePermission("products", "delete"),
+  invalidateCacheOnSuccess("products", "categories"),
+  deleteProduct,
+);
 
 export default router;

@@ -83,6 +83,9 @@ const NotificationInbox = () => {
   const [pushStatus, setPushStatus] = useState("default");
   const [subscribingPush, setSubscribingPush] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
+  const [manageMenuOpen, setManageMenuOpen] = useState(false);
+  const [clearModal, setClearModal] = useState({ open: false, mode: "read" }); // 'read' | 'all'
+  const [clearing, setClearing] = useState(false);
 
   // Check push permission status
   useEffect(() => {
@@ -243,19 +246,30 @@ const NotificationInbox = () => {
     }
   };
 
-  // Clear read notifications
-  const handleClearRead = async () => {
-    if (!window.confirm("Are you sure you want to clear all read notifications?")) {
-      return;
-    }
+  // Clear read or all notifications (confirmed via modal)
+  const handleConfirmClear = async () => {
     try {
-      await api.delete("/notifications/clear-read");
-      setNotifications((prev) => prev.filter((n) => !n.read));
-      fetchNotifications();
-      fetchStats();
-      toast.success("Cleared read notifications");
+      setClearing(true);
+      const isAll = clearModal.mode === "all";
+      await api.delete(`/notifications/clear-read${isAll ? "?all=true" : ""}`);
+      if (isAll) {
+        setNotifications([]);
+        setUnreadCount(0);
+        window.dispatchEvent(
+          new CustomEvent("adminUnreadCountUpdated", { detail: 0 })
+        );
+      } else {
+        setNotifications((prev) => prev.filter((n) => !n.read));
+      }
+      setClearModal({ open: false, mode: "read" });
+      await Promise.all([fetchNotifications(), fetchStats()]);
+      toast.success(
+        isAll ? "Cleared all notifications" : "Cleared read notifications"
+      );
     } catch (err) {
       toast.error("Failed to clear notifications");
+    } finally {
+      setClearing(false);
     }
   };
 
@@ -284,6 +298,14 @@ const NotificationInbox = () => {
       setUnreadCount((prev) => Math.max(prev - 1, 0));
     }
 
+    if (notif.url && typeof notif.url === "string" && notif.url.startsWith("/")) {
+      navigate(notif.url);
+      return;
+    }
+
+    const orderId =
+      typeof notif.order === "object" ? notif.order?._id : notif.order;
+
     switch (notif.type) {
       case "RETURN":
         navigate("/orders?tab=returns");
@@ -292,16 +314,24 @@ const NotificationInbox = () => {
         navigate("/orders?tab=exchanges");
         break;
       case "ORDER":
-        navigate("/orders");
+        navigate(orderId ? `/orders?orderId=${orderId}` : "/orders");
         break;
       case "LOW_STOCK":
-        navigate("/products");
+        navigate(
+          notif.product
+            ? `/products/edit/${
+                typeof notif.product === "object"
+                  ? notif.product._id
+                  : notif.product
+              }`
+            : "/products?stock=low"
+        );
         break;
       case "REFUND":
         navigate("/orders?tab=returns");
         break;
       default:
-        navigate(notif.url || "/orders");
+        navigate("/orders");
     }
   };
 
@@ -493,27 +523,50 @@ const NotificationInbox = () => {
             <span>Refresh</span>
           </button>
 
-          {unreadCount > 0 && (
+          <div className="inbox-manage-dropdown-wrap">
             <button
               type="button"
-              className="inbox-action-btn primary"
-              onClick={handleMarkAllAsRead}
-              title="Mark all notifications as read"
+              className="inbox-action-btn"
+              onClick={() => setManageMenuOpen((prev) => !prev)}
             >
               <MdDoneAll />
-              <span>Mark all read</span>
+              <span>Manage Inbox ▾</span>
             </button>
-          )}
 
-          <button
-            type="button"
-            className="inbox-action-btn danger"
-            onClick={handleClearRead}
-            title="Delete all read notifications"
-          >
-            <MdDeleteSweep />
-            <span>Clear Read</span>
-          </button>
+            {manageMenuOpen && (
+              <div className="inbox-manage-menu">
+                <button
+                  type="button"
+                  disabled={unreadCount === 0}
+                  onClick={() => {
+                    setManageMenuOpen(false);
+                    handleMarkAllAsRead();
+                  }}
+                >
+                  <MdDoneAll /> Mark all as read
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManageMenuOpen(false);
+                    setClearModal({ open: true, mode: "read" });
+                  }}
+                >
+                  <MdDeleteSweep /> Clear Read
+                </button>
+                <button
+                  type="button"
+                  className="danger-item"
+                  onClick={() => {
+                    setManageMenuOpen(false);
+                    setClearModal({ open: true, mode: "all" });
+                  }}
+                >
+                  <MdDeleteOutline /> Clear All
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -585,65 +638,58 @@ const NotificationInbox = () => {
         </div>
       </div>
 
-      {/* 3. QUICK TEST ACTIONS BAR */}
-      <div className="inbox-test-bar">
-        <div className="inbox-test-bar-left">
-          <MdFlashOn className="test-flash-icon" />
-          <strong>One-Click Popup Tester:</strong>
-          <span>Verify instant audio, OS desktop popups & in-app alerts:</span>
+      {/* 3. QUICK TEST ACTIONS BAR (DEV ONLY) */}
+      {process.env.NODE_ENV === "development" && (
+        <div className="inbox-test-bar">
+          <div className="inbox-test-bar-left">
+            <MdFlashOn className="test-flash-icon" />
+            <strong>One-Click Popup Tester:</strong>
+            <span>Verify instant audio, OS desktop popups & in-app alerts:</span>
+          </div>
+          <div className="inbox-test-buttons">
+            <button
+              type="button"
+              className="quick-test-btn order"
+              disabled={sendingTest}
+              onClick={() => handleSendTestNotification("ORDER")}
+            >
+              + Test Order Alert
+            </button>
+            <button
+              type="button"
+              className="quick-test-btn return"
+              disabled={sendingTest}
+              onClick={() => handleSendTestNotification("RETURN")}
+            >
+              + Test Return
+            </button>
+            <button
+              type="button"
+              className="quick-test-btn exchange"
+              disabled={sendingTest}
+              onClick={() => handleSendTestNotification("EXCHANGE")}
+            >
+              + Test Exchange
+            </button>
+            <button
+              type="button"
+              className="quick-test-btn lowstock"
+              disabled={sendingTest}
+              onClick={() => handleSendTestNotification("LOW_STOCK")}
+            >
+              + Test Low Stock
+            </button>
+            <button
+              type="button"
+              className="quick-test-btn refund"
+              disabled={sendingTest}
+              onClick={() => handleSendTestNotification("REFUND")}
+            >
+              + Test Refund
+            </button>
+          </div>
         </div>
-        <div className="inbox-test-buttons">
-          <button
-            type="button"
-            className="quick-test-btn order"
-            disabled={sendingTest}
-            onClick={() => handleSendTestNotification("ORDER")}
-          >
-            + Test Order Alert
-          </button>
-          <button
-            type="button"
-            className="quick-test-btn return"
-            disabled={sendingTest}
-            onClick={() => handleSendTestNotification("RETURN")}
-          >
-            + Test Return
-          </button>
-          <button
-            type="button"
-            className="quick-test-btn exchange"
-            disabled={sendingTest}
-            onClick={() => handleSendTestNotification("EXCHANGE")}
-          >
-            + Test Exchange
-          </button>
-          <button
-            type="button"
-            className="quick-test-btn lowstock"
-            disabled={sendingTest}
-            onClick={() => handleSendTestNotification("LOW_STOCK")}
-          >
-            + Test Low Stock
-          </button>
-          <button
-            type="button"
-            className="quick-test-btn refund"
-            disabled={sendingTest}
-            onClick={() => handleSendTestNotification("REFUND")}
-          >
-            + Test Refund
-          </button>
-          <button
-            type="button"
-            className="quick-test-btn offer"
-            style={{ backgroundColor: "#ea580c", color: "#fff", borderColor: "#ea580c" }}
-            disabled={sendingTest}
-            onClick={() => handleSendTestNotification("OFFER")}
-          >
-            + Test Offer / Sale
-          </button>
-        </div>
-      </div>
+      )}
 
       {/* 4. TOOLBAR & FILTER TABS */}
       <div className="inbox-toolbar">
@@ -781,6 +827,12 @@ const NotificationInbox = () => {
                   <div className="inbox-item-content">
                     <div className="inbox-item-meta-top">
                       <div className="inbox-item-title-group">
+                        {!notif.read && (
+                          <span
+                            className="inbox-unread-dot"
+                            title="Unread notification"
+                          />
+                        )}
                         <strong className="inbox-item-title">{notif.title}</strong>
                         <span className={`inbox-item-badge ${typeClass}`}>
                           {notif.type?.replace(/_/g, " ")}
@@ -890,6 +942,47 @@ const NotificationInbox = () => {
           </div>
         )}
       </div>
+
+      {clearModal.open && (
+        <div
+          className="inbox-confirm-backdrop"
+          onClick={() => !clearing && setClearModal({ open: false, mode: "read" })}
+        >
+          <div
+            className="inbox-confirm-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3>
+              {clearModal.mode === "all"
+                ? "Clear All Notifications?"
+                : "Clear Read Notifications?"}
+            </h3>
+            <p>
+              {clearModal.mode === "all"
+                ? "This will permanently remove all notifications from your inbox, including unread alerts."
+                : "This will permanently remove all notifications already marked as read."}
+            </p>
+            <div className="inbox-confirm-actions">
+              <button
+                type="button"
+                className="inbox-action-btn"
+                disabled={clearing}
+                onClick={() => setClearModal({ open: false, mode: "read" })}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="inbox-action-btn danger"
+                disabled={clearing}
+                onClick={handleConfirmClear}
+              >
+                {clearing ? "Clearing..." : "Yes, Clear"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

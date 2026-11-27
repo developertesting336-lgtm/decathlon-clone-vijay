@@ -18,6 +18,7 @@ import {
 } from "../socket/socketManager.js";
 import Notification from "../models/Notification.js";
 import { sendEmail } from "../utils/emailService.js";
+import { logAudit } from "../utils/auditLogger.js";
 import {
   sendNotification,
   sendAdminNotification,
@@ -1690,6 +1691,21 @@ const processReturnRefund = async (req, res) => {
         }).catch((mailErr) => console.error("COD refund email error:", mailErr.message));
       }
 
+      await logAudit({
+        req,
+        action: "ORDER_REFUNDED",
+        module: "orders",
+        targetType: "Order",
+        targetId: order._id,
+        targetLabel: `Order #${order._id.toString().slice(-8).toUpperCase()}`,
+        changes: {
+          method: "COD_MANUAL",
+          refundAmount,
+          paymentStatus: order.paymentStatus,
+          returnStatus: order.returnStatus,
+        },
+      });
+
       return res.status(200).json({
         message: "COD refund marked as completed successfully.",
         order,
@@ -1795,6 +1811,22 @@ const processReturnRefund = async (req, res) => {
         }\nThe amount will reflect in your account within 5-7 business days.\n\nThank you,\nDecathlon Team`,
       }).catch((mailErr) => console.error("Refund email error:", mailErr.message));
     }
+
+    await logAudit({
+      req,
+      action: "ORDER_REFUNDED",
+      module: "orders",
+      targetType: "Order",
+      targetId: order._id,
+      targetLabel: `Order #${order._id.toString().slice(-8).toUpperCase()}`,
+      changes: {
+        method: "STRIPE",
+        refundAmount,
+        stripeRefundId: stripeRefund.id,
+        paymentStatus: order.paymentStatus,
+        returnStatus: order.returnStatus,
+      },
+    });
 
     return res.status(200).json({
       message: "Stripe refund processed successfully.",

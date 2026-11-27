@@ -89,7 +89,21 @@ const AdminProfile = () => {
     designation: "Store Administrator",
     avatar: "",
     createdAt: "",
+    twoFactorEnabled: false,
   });
+
+  // Active Sessions State
+  const [mySessions, setMySessions] = useState([]);
+  const [loadingSessions, setLoadingSessions] = useState(false);
+  const [revokingSessionId, setRevokingSessionId] = useState("");
+  const [revokingOthers, setRevokingOthers] = useState(false);
+
+  // Two-Factor Auth (2FA) State
+  const [twoFactorSetup, setTwoFactorSetup] = useState(null); // { secret, otpauthUrl }
+  const [twoFactorCode, setTwoFactorCode] = useState("");
+  const [backupCodes, setBackupCodes] = useState([]);
+  const [disablePassword, setDisablePassword] = useState("");
+  const [twoFactorLoading, setTwoFactorLoading] = useState(false);
 
   // Password State
   const [passData, setPassData] = useState({
@@ -176,6 +190,63 @@ const AdminProfile = () => {
   useEffect(() => {
     fetchProfile();
   }, [fetchProfile]);
+
+  const fetchMySessions = useCallback(async () => {
+    try {
+      setLoadingSessions(true);
+      const res = await api.get("/sessions/me");
+      setMySessions(res.data?.sessions || []);
+    } catch {
+      setMySessions([]);
+    } finally {
+      setLoadingSessions(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "sessions") {
+      fetchMySessions();
+    }
+  }, [activeTab, fetchMySessions]);
+
+  const handleRevokeSession = async (sessionId) => {
+    try {
+      setRevokingSessionId(sessionId);
+      await api.post(`/sessions/${sessionId}/revoke`, {
+        reason: "Revoked by admin from profile",
+      });
+      toast.success("Session revoked");
+      await fetchMySessions();
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to revoke session");
+    } finally {
+      setRevokingSessionId("");
+    }
+  };
+
+  const handleLogoutOtherDevices = async () => {
+    const others = mySessions.filter((s) => s.isActive && !s.isCurrent);
+    if (others.length === 0) {
+      toast("No other active devices found");
+      return;
+    }
+    try {
+      setRevokingOthers(true);
+      await Promise.all(
+        others.map((s) =>
+          api.post(`/sessions/${s._id}/revoke`, {
+            reason: "Logged out of all other devices",
+          })
+        )
+      );
+      toast.success(`Logged out of ${others.length} other device${others.length > 1 ? "s" : ""}`);
+      await fetchMySessions();
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to log out other devices");
+    } finally {
+      setRevokingOthers(false);
+    }
+  };
 
   // Handle Profile Input
   const handleProfileChange = (e) => {
@@ -332,6 +403,69 @@ const AdminProfile = () => {
     }
   };
 
+  // 2FA Handlers
+  const handleStart2FASetup = async () => {
+    try {
+      setTwoFactorLoading(true);
+      const res = await api.post("/auth/2fa/setup");
+      setTwoFactorSetup({
+        secret: res.data.secret,
+        otpauthUrl: res.data.otpauthUrl,
+      });
+      setTwoFactorCode("");
+      setBackupCodes([]);
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to start 2FA setup");
+    } finally {
+      setTwoFactorLoading(false);
+    }
+  };
+
+  const handleEnable2FA = async (e) => {
+    e.preventDefault();
+    if (!twoFactorCode.trim()) {
+      toast.error("Enter the 6-digit code from your authenticator app");
+      return;
+    }
+    try {
+      setTwoFactorLoading(true);
+      const res = await api.post("/auth/2fa/enable", {
+        code: twoFactorCode.trim(),
+      });
+      toast.success(res.data?.message || "2FA enabled!");
+      setBackupCodes(res.data?.backupCodes || []);
+      setTwoFactorSetup(null);
+      setTwoFactorCode("");
+      setProfile((prev) => ({ ...prev, twoFactorEnabled: true }));
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Invalid verification code");
+    } finally {
+      setTwoFactorLoading(false);
+    }
+  };
+
+  const handleDisable2FA = async (e) => {
+    e.preventDefault();
+    if (!disablePassword.trim()) {
+      toast.error("Enter your current password to disable 2FA");
+      return;
+    }
+    try {
+      setTwoFactorLoading(true);
+      const res = await api.post("/auth/2fa/disable", {
+        password: disablePassword,
+      });
+      toast.success(res.data?.message || "2FA disabled");
+      setDisablePassword("");
+      setBackupCodes([]);
+      setProfile((prev) => ({ ...prev, twoFactorEnabled: false }));
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to disable 2FA");
+    } finally {
+      setTwoFactorLoading(false);
+    }
+  };
+
   // Toggle Preferences
   const togglePreference = (key) => {
     setPreferences((prev) => {
@@ -400,7 +534,6 @@ const AdminProfile = () => {
                 <MdCameraAlt />
               </div>
             </div>
-            <div className="profile-online-badge" title="Active Admin Session"></div>
           </div>
 
           <div className="profile-hero-text">
@@ -420,13 +553,6 @@ const AdminProfile = () => {
         </div>
 
         <div className="profile-hero-actions">
-          <button
-            type="button"
-            className="btn-profile-hero btn-hero-change-photo"
-            onClick={() => setAvatarModalOpen(true)}
-          >
-            <MdCameraAlt /> Change Photo
-          </button>
           <a
             href={
               typeof window !== "undefined" &&
@@ -589,9 +715,11 @@ const AdminProfile = () => {
                     name="phone"
                     value={profile.phone}
                     onChange={handleProfileChange}
-                    placeholder="+91 98765 43210"
+                    placeholder="Enter phone number (e.g. +91 98765 43210)"
                   />
-                  <span className="input-hint">Emergency operational contact number</span>
+                  <span className="input-hint">
+                    Optional — enter your operational contact number
+                  </span>
                 </div>
 
                 <div className="form-group">
@@ -775,6 +903,118 @@ const AdminProfile = () => {
                 </button>
               </div>
             </form>
+
+            {/* TWO-FACTOR AUTHENTICATION (2FA) */}
+            <div style={{ marginTop: 28, paddingTop: 24, borderTop: "1px solid #e2e8f0" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 17, color: "#0f172a" }}>
+                    Two-Factor Authentication (2FA)
+                  </h3>
+                  <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "#64748b" }}>
+                    Protect your admin account with a TOTP authenticator app (Google Authenticator, Authy, 1Password).
+                  </p>
+                </div>
+                <span
+                  style={{
+                    padding: "4px 12px",
+                    borderRadius: 999,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    background: profile.twoFactorEnabled ? "#dcfce7" : "#f1f5f9",
+                    color: profile.twoFactorEnabled ? "#15803d" : "#475569",
+                  }}
+                >
+                  {profile.twoFactorEnabled ? "Enabled" : "Disabled"}
+                </span>
+              </div>
+
+              {!profile.twoFactorEnabled && !twoFactorSetup && (
+                <button
+                  type="button"
+                  className="btn-submit-profile"
+                  disabled={twoFactorLoading}
+                  onClick={handleStart2FASetup}
+                >
+                  <MdShield /> {twoFactorLoading ? "Preparing..." : "Set Up Two-Factor Authentication"}
+                </button>
+              )}
+
+              {!profile.twoFactorEnabled && twoFactorSetup && (
+                <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: 18, marginTop: 12 }}>
+                  <p style={{ marginTop: 0, fontSize: 13.5, color: "#334155" }}>
+                    1. Scan this QR code in your authenticator app or enter the secret key manually:
+                  </p>
+                  <div style={{ display: "flex", gap: 20, alignItems: "center", flexWrap: "wrap", marginBottom: 16 }}>
+                    <img
+                      src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(twoFactorSetup.otpauthUrl)}`}
+                      alt="2FA QR Code"
+                      style={{ width: 160, height: 160, borderRadius: 8, background: "#fff", padding: 6, border: "1px solid #cbd5e1" }}
+                    />
+                    <div>
+                      <div style={{ fontSize: 12, color: "#64748b", marginBottom: 4 }}>Manual Secret Key</div>
+                      <code style={{ display: "inline-block", background: "#fff", padding: "8px 12px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 14, letterSpacing: 1.5 }}>
+                        {twoFactorSetup.secret}
+                      </code>
+                    </div>
+                  </div>
+                  <form onSubmit={handleEnable2FA} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                    <input
+                      type="text"
+                      value={twoFactorCode}
+                      onChange={(e) => setTwoFactorCode(e.target.value)}
+                      placeholder="Enter 6-digit code"
+                      maxLength={6}
+                      style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid #cbd5e1", width: 200 }}
+                    />
+                    <button type="submit" className="btn-submit-profile" disabled={twoFactorLoading}>
+                      {twoFactorLoading ? "Verifying..." : "Verify & Enable 2FA"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTwoFactorSetup(null)}
+                      style={{ padding: "10px 14px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer" }}
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {backupCodes.length > 0 && (
+                <div style={{ background: "#fefce8", border: "1px solid #fde047", borderRadius: 10, padding: 16, marginTop: 14 }}>
+                  <strong style={{ color: "#854d0e", display: "block", marginBottom: 6 }}>
+                    Save your backup recovery codes (shown only once):
+                  </strong>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 8 }}>
+                    {backupCodes.map((c) => (
+                      <code key={c} style={{ background: "#fff", padding: "6px 8px", borderRadius: 6, textAlign: "center", border: "1px solid #fde047", fontSize: 13 }}>
+                        {c}
+                      </code>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {profile.twoFactorEnabled && (
+                <form onSubmit={handleDisable2FA} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 12 }}>
+                  <input
+                    type="password"
+                    value={disablePassword}
+                    onChange={(e) => setDisablePassword(e.target.value)}
+                    placeholder="Current password to disable 2FA"
+                    style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid #cbd5e1", width: 260 }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={twoFactorLoading}
+                    style={{ padding: "10px 16px", borderRadius: 8, border: "none", background: "#dc2626", color: "#fff", fontWeight: 600, cursor: "pointer" }}
+                  >
+                    {twoFactorLoading ? "Disabling..." : "Disable 2FA"}
+                  </button>
+                </form>
+              )}
+            </div>
           </div>
         )}
 
@@ -859,51 +1099,110 @@ const AdminProfile = () => {
             ========================================================= */}
         {activeTab === "sessions" && (
           <div className="profile-card">
-            <div className="profile-card-header">
+            <div className="profile-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
               <div>
-                <h2>Active Sessions & Access Telemetry</h2>
-                <p>Review current administrator device connections and privileges</p>
+                <h2>Active Sessions &amp; Access Telemetry</h2>
+                <p>Review active logins and revoke any unrecognized devices</p>
               </div>
+              {mySessions.some((s) => s.isActive && !s.isCurrent) && (
+                <button
+                  type="button"
+                  className="btn-danger-logout"
+                  disabled={revokingOthers}
+                  onClick={handleLogoutOtherDevices}
+                >
+                  <MdLogout />{" "}
+                  {revokingOthers ? "Logging out..." : "Log out of all other devices"}
+                </button>
+              )}
             </div>
 
             <div className="session-cards-stack">
-              <div className="session-item current-session">
-                <div className="session-icon">
-                  <MdDevices />
+              {loadingSessions ? (
+                <div style={{ padding: "18px 0", color: "#64748b", fontSize: 13.5 }}>
+                  Loading active sessions...
                 </div>
-                <div className="session-details">
-                  <div className="session-title-line">
-                    <h4>
-                      Current Browser Session (
-                      {typeof navigator !== "undefined" ? navigator.platform || "Web" : "Web"})
-                    </h4>
-                    <span className="badge-active-now">Active Now</span>
+              ) : mySessions.length === 0 ? (
+                <div className="session-item current-session">
+                  <div className="session-icon">
+                    <MdDevices />
                   </div>
-                  <p>
-                    Host:{" "}
-                    {typeof window !== "undefined" ? window.location.hostname : "localhost"} •
-                    Authorized via Decathlon Enterprise JWT
-                  </p>
-                  <span className="session-time">
-                    Token expires in 24 hours (automatic sliding refresh)
-                  </span>
+                  <div className="session-details">
+                    <div className="session-title-line">
+                      <h4>
+                        Current Browser Session (
+                        {typeof navigator !== "undefined" ? navigator.platform || "Web" : "Web"})
+                      </h4>
+                      <span className="badge-active-now">Current Device</span>
+                    </div>
+                    <p>
+                      Host:{" "}
+                      {typeof window !== "undefined" ? window.location.hostname : "localhost"} •
+                      Authorized via Decathlon Enterprise JWT
+                    </p>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                mySessions
+                  .filter((s) => s.isActive)
+                  .map((s) => (
+                    <div
+                      key={s._id}
+                      className={`session-item ${s.isCurrent ? "current-session" : ""}`}
+                    >
+                      <div className="session-icon">
+                        <MdDevices />
+                      </div>
+                      <div className="session-details" style={{ flex: 1 }}>
+                        <div className="session-title-line">
+                          <h4>{s.deviceLabel || "Web Browser Session"}</h4>
+                          {s.isCurrent ? (
+                            <span className="badge-active-now">Current Device</span>
+                          ) : (
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 700,
+                                padding: "2px 8px",
+                                borderRadius: 999,
+                                background: "#eef2ff",
+                                color: "#3548c4",
+                              }}
+                            >
+                              Active
+                            </span>
+                          )}
+                        </div>
+                        <p>
+                          IP: {s.ipAddress || "Unknown"} • Last active:{" "}
+                          {s.lastActiveAt
+                            ? new Date(s.lastActiveAt).toLocaleString("en-IN")
+                            : "Recently"}
+                        </p>
+                        <span className="session-time">
+                          Expires:{" "}
+                          {s.expiresAt
+                            ? new Date(s.expiresAt).toLocaleDateString("en-IN")
+                            : "24 hours"}
+                        </span>
+                      </div>
+                      {!s.isCurrent && (
+                        <button
+                          type="button"
+                          className="btn-danger-logout"
+                          style={{ padding: "7px 12px", fontSize: 12.5 }}
+                          disabled={revokingSessionId === s._id}
+                          onClick={() => handleRevokeSession(s._id)}
+                        >
+                          {revokingSessionId === s._id ? "Revoking..." : "Revoke"}
+                        </button>
+                      )}
+                    </div>
+                  ))
+              )}
             </div>
 
-            <div className="privileges-box">
-              <h4>Assigned Administrative Privileges</h4>
-              <div className="privilege-chips">
-                <span className="priv-chip">Catalog Management</span>
-                <span className="priv-chip">Order Processing</span>
-                <span className="priv-chip">User Directory</span>
-                <span className="priv-chip">Hero Banners</span>
-                <span className="priv-chip">Dynamic Pages</span>
-                <span className="priv-chip">Gemini AI Knowledge Base</span>
-              </div>
-            </div>
-
-            <div className="danger-zone-card">
+            <div className="danger-zone-card" style={{ marginTop: 20 }}>
               <div className="danger-info">
                 <h4>Terminate Current Session</h4>
                 <p>Logs you out immediately and clears stored tokens from this browser.</p>
@@ -913,7 +1212,7 @@ const AdminProfile = () => {
                 className="btn-danger-logout"
                 onClick={handleLogout}
               >
-                <MdLogout /> End Session & Logout
+                <MdLogout /> End Session &amp; Logout
               </button>
             </div>
           </div>

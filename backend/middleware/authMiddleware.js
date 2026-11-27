@@ -1,4 +1,6 @@
 import jwt from "jsonwebtoken";
+import { isStaffRole } from "../config/permissions.js";
+import AdminSession from "../models/AdminSession.js";
 
 /**
  * Decode and verify a Bearer JWT from req.user or the Authorization header without throwing.
@@ -30,10 +32,10 @@ export const getVerifiedUserFromRequest = (req) => {
  */
 export const isRequestAdmin = (req) => {
   const user = getVerifiedUserFromRequest(req);
-  return Boolean(user && (user.role === "admin" || user.isAdmin === true));
+  return Boolean(user && (isStaffRole(user.role) || user.isAdmin === true));
 };
 
-const authMiddleware = (req, res, next) => {
+const authMiddleware = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
 
@@ -46,6 +48,24 @@ const authMiddleware = (req, res, next) => {
     const token = authHeader.split(" ")[1];
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+    if (decoded?.jti) {
+      const session = await AdminSession.findOne({ tokenId: decoded.jti }).lean();
+      if (!session || !session.isActive || new Date(session.expiresAt) <= new Date()) {
+        return res.status(401).json({
+          message: "Session has been revoked or expired. Please sign in again.",
+          sessionRevoked: true,
+        });
+      }
+
+      const ageMs = Date.now() - new Date(session.lastActiveAt).getTime();
+      if (ageMs > 60 * 1000) {
+        AdminSession.updateOne(
+          { _id: session._id },
+          { $set: { lastActiveAt: new Date() } }
+        ).catch(() => {});
+      }
+    }
 
     req.user = decoded;
 

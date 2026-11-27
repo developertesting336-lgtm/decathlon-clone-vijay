@@ -1011,6 +1011,12 @@ GET /api/coupons
 */
 export const getCoupons = async (req, res) => {
   try {
+    // Automatically deactivate coupons whose expiryDate has passed
+    await Coupon.updateMany(
+      { isActive: true, expiryDate: { $lt: new Date() } },
+      { $set: { isActive: false } }
+    );
+
     const { isActive, discountType, distributionType, search } = req.query;
     const filter = {};
 

@@ -278,8 +278,10 @@
   line-height: 1.3;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  text-overflow: ellipsis;
   height: 2.6em;
 }
 
@@ -327,9 +329,10 @@
   text-decoration: line-through;
 }
 
-/* Card Footer / Quick Add */
+/* Card Footer / Add to cart */
 .personalized-card-footer {
   padding: 0 14px 12px;
+  margin-top: auto;
 }
 
 .personalized-add-btn {

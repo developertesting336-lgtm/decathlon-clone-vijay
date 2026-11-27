@@ -18,6 +18,7 @@ import {
   MdSmartToy,
   MdImage,
   MdCurrencyRupee,
+  MdLocalOffer,
 } from "react-icons/md";
 import toast from "react-hot-toast";
 
@@ -141,17 +142,61 @@ const Dashboard = () => {
       (p) => (p.stock ?? 0) === 0
     ).length;
 
+    const nowMs = Date.now();
+    const dayMs = 24 * 60 * 60 * 1000;
+    const revLast7d = validOrders
+      .filter((o) => o.createdAt && nowMs - new Date(o.createdAt).getTime() <= 7 * dayMs)
+      .reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+    const revPrev7d = validOrders
+      .filter((o) => {
+        if (!o.createdAt) return false;
+        const age = nowMs - new Date(o.createdAt).getTime();
+        return age > 7 * dayMs && age <= 14 * dayMs;
+      })
+      .reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+    const revenueTrendPct =
+      revPrev7d > 0 ? Math.round(((revLast7d - revPrev7d) / revPrev7d) * 100) : null;
+
+    const todayStr = new Date().toISOString().split("T")[0];
+    const ordersToday = ordersData.filter(
+      (o) => o.createdAt && o.createdAt.startsWith(todayStr)
+    ).length;
+
+    const newUsersToday = usersData.filter(
+      (u) => u.createdAt && u.createdAt.startsWith(todayStr)
+    ).length;
+    const newUsersWeek = usersData.filter(
+      (u) => u.createdAt && nowMs - new Date(u.createdAt).getTime() <= 7 * dayMs
+    ).length;
+
+    const prodCatIds = new Set();
+    productsData.list.forEach((p) => {
+      if (p.category) prodCatIds.add(String(p.category._id || p.category));
+      if (Array.isArray(p.categories)) {
+        p.categories.forEach((c) => prodCatIds.add(String(c._id || c)));
+      }
+    });
+    const emptyCategoriesCount = categoriesData.filter(
+      (c) => !prodCatIds.has(String(c._id))
+    ).length;
+
     return {
       totalRevenue,
       avgOrderValue,
+      revLast7d,
+      revenueTrendPct,
       totalOrders: ordersData.length,
+      ordersToday,
       statusCounts,
       lowStockProducts,
       lowStockCount,
       outOfStockCount,
       totalProducts: productsData.total,
       totalCategories: categoriesData.length,
+      emptyCategoriesCount,
       totalUsers: usersData.length,
+      newUsersToday,
+      newUsersWeek,
     };
   }, [ordersData, productsData, categoriesData, usersData]);
 
@@ -210,7 +255,11 @@ const Dashboard = () => {
 
     const list = categoriesData.map((c) => ({
       _id: c._id,
-      name: c.subcategory ? `${c.name} (${c.subcategory})` : c.name,
+      name: c.name,
+      tag:
+        Array.isArray(c.tags) && c.tags.length > 0
+          ? c.tags[0]
+          : c.subcategory || "",
       count: countsById[String(c._id)] || 0,
       image: c.image,
     }));
@@ -331,11 +380,20 @@ const Dashboard = () => {
             <div className="kpi-icon-wrap icon-revenue">
               <MdCurrencyRupee />
             </div>
-            <span className="kpi-chip">
-              {metrics.totalOrders > 0
-                ? `${Math.round((metrics.statusCounts.delivered / metrics.totalOrders) * 100)}% Delivered`
-                : "Live Revenue"}
-            </span>
+            {metrics.revenueTrendPct !== null ? (
+              <span
+                className={`kpi-trend ${
+                  metrics.revenueTrendPct >= 0 ? "positive" : "warning"
+                }`}
+              >
+                {metrics.revenueTrendPct >= 0 ? "↑" : "↓"}{" "}
+                {Math.abs(metrics.revenueTrendPct)}% vs last 7d
+              </span>
+            ) : (
+              <span className="kpi-chip">
+                7d: {formatCurrency(metrics.revLast7d)}
+              </span>
+            )}
           </div>
           <div className="kpi-body">
             <p className="kpi-label">Total Gross Revenue</p>
@@ -355,7 +413,11 @@ const Dashboard = () => {
             <div className="kpi-icon-wrap icon-orders">
               <MdShoppingBag />
             </div>
-            <span className="kpi-chip">{metrics.statusCounts.delivered} Delivered</span>
+            <span className={`kpi-chip ${metrics.ordersToday > 0 ? "kpi-trend positive" : ""}`}>
+              {metrics.ordersToday > 0
+                ? `↑ ${metrics.ordersToday} Today`
+                : `${metrics.statusCounts.processing} Pending`}
+            </span>
           </div>
           <div className="kpi-body">
             <p className="kpi-label">Total Customer Orders</p>
@@ -402,7 +464,11 @@ const Dashboard = () => {
             <div className="kpi-icon-wrap icon-categories">
               <MdCategory />
             </div>
-            <span className="kpi-chip">Decathlon Sports</span>
+            <span className="kpi-chip">
+              {metrics.emptyCategoriesCount === 0
+                ? "All Populated"
+                : `${metrics.emptyCategoriesCount} Empty`}
+            </span>
           </div>
           <div className="kpi-body">
             <p className="kpi-label">Active Categories</p>
@@ -420,7 +486,10 @@ const Dashboard = () => {
               <MdPeople />
             </div>
             <span className="kpi-trend positive">
-              <MdTrendingUp /> Verified
+              <MdTrendingUp />{" "}
+              {metrics.newUsersToday > 0
+                ? `${metrics.newUsersToday} New Today`
+                : `${metrics.newUsersWeek} This Week`}
             </span>
           </div>
           <div className="kpi-body">
@@ -465,6 +534,27 @@ const Dashboard = () => {
           </div>
 
           <div className="chart-container">
+            <div className="chart-y-axis">
+              <span>
+                {activeChartMetric === "revenue"
+                  ? chartMax > 0
+                    ? `₹${chartMax >= 1000 ? `${Math.round(chartMax / 1000)}k` : chartMax}`
+                    : "₹20k"
+                  : chartMax > 0
+                  ? chartMax
+                  : "10"}
+              </span>
+              <span>
+                {activeChartMetric === "revenue"
+                  ? chartMax > 0
+                    ? `₹${chartMax >= 2000 ? `${Math.round(chartMax / 2000)}k` : Math.round(chartMax / 2)}`
+                    : "₹10k"
+                  : chartMax > 0
+                  ? Math.round(chartMax / 2)
+                  : "5"}
+              </span>
+              <span>{activeChartMetric === "revenue" ? "₹0" : "0"}</span>
+            </div>
             <div className="custom-bar-chart">
               {chartData.map((d, index) => {
                 const value = activeChartMetric === "revenue" ? d.revenue : d.orders;
@@ -550,11 +640,13 @@ const Dashboard = () => {
                   <div className="status-meta">
                     <strong>{metrics.statusCounts.delivered}</strong>
                     <span className="meta-pct">
+                      (
                       {metrics.totalOrders > 0
                         ? `${Math.round(
                             (metrics.statusCounts.delivered / metrics.totalOrders) * 100
                           )}%`
                         : "0%"}
+                      )
                     </span>
                   </div>
                 </div>
@@ -583,11 +675,13 @@ const Dashboard = () => {
                   <div className="status-meta">
                     <strong>{metrics.statusCounts.shipped}</strong>
                     <span className="meta-pct">
+                      (
                       {metrics.totalOrders > 0
                         ? `${Math.round(
                             (metrics.statusCounts.shipped / metrics.totalOrders) * 100
                           )}%`
                         : "0%"}
+                      )
                     </span>
                   </div>
                 </div>
@@ -616,11 +710,13 @@ const Dashboard = () => {
                   <div className="status-meta">
                     <strong>{metrics.statusCounts.processing}</strong>
                     <span className="meta-pct">
+                      (
                       {metrics.totalOrders > 0
                         ? `${Math.round(
                             (metrics.statusCounts.processing / metrics.totalOrders) * 100
                           )}%`
                         : "0%"}
+                      )
                     </span>
                   </div>
                 </div>
@@ -649,11 +745,13 @@ const Dashboard = () => {
                   <div className="status-meta">
                     <strong>{metrics.statusCounts.cancelled}</strong>
                     <span className="meta-pct">
+                      (
                       {metrics.totalOrders > 0
                         ? `${Math.round(
                             (metrics.statusCounts.cancelled / metrics.totalOrders) * 100
                           )}%`
                         : "0%"}
+                      )
                     </span>
                   </div>
                 </div>
@@ -885,7 +983,11 @@ const Dashboard = () => {
                       <div className="stock-item-right">
                         <span
                           className={`stock-badge ${
-                            (p.stock ?? 0) === 0 ? "stock-out" : "stock-low"
+                            (p.stock ?? 0) === 0
+                              ? "stock-out"
+                              : (p.stock ?? 0) <= 5
+                              ? "stock-critical"
+                              : "stock-low"
                           }`}
                         >
                           {(p.stock ?? 0) === 0 ? "Out of Stock" : `${p.stock} left`}
@@ -931,7 +1033,14 @@ const Dashboard = () => {
                 return (
                   <div key={cat._id || `${cat.name}-${idx}`} className="category-depth-item">
                     <div className="depth-header">
-                      <span className="depth-name">{cat.name}</span>
+                      <span className="depth-name">
+                        {cat.name}
+                        {cat.tag && (
+                          <span className="depth-tag-pill" title={cat.tag}>
+                            <MdLocalOffer size={11} /> {cat.tag}
+                          </span>
+                        )}
+                      </span>
                       <span className="depth-count">
                         {cat.count} items ({pct}%)
                       </span>
