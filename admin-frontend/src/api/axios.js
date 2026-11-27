@@ -58,7 +58,11 @@ api.interceptors.response.use(
   (error) => {
     const status = error.response?.status;
     const reqUrl = error.config?.url || "";
-    if ((status === 401 || status === 403) && !reqUrl.includes("/auth/login")) {
+    if (
+      status === 401 &&
+      !reqUrl.includes("/auth/login") &&
+      !reqUrl.includes("/auth/2fa/verify-login")
+    ) {
       localStorage.removeItem("adminToken");
       localStorage.removeItem("adminUser");
       if (typeof window !== "undefined" && window.location.pathname !== "/") {

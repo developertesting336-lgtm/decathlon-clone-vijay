@@ -24,6 +24,7 @@ import toast from "react-hot-toast";
 
 import api from "../api/axios";
 import socket from "../socket/socket";
+import { hasPermission } from "../utils/rbac";
 import "../styles/Dashboard.css";
 
 const Dashboard = () => {
@@ -51,11 +52,18 @@ const Dashboard = () => {
       if (showToast) setRefreshing(true);
       else setLoading(true);
 
+      const canViewOrders = hasPermission(adminUser, "orders", "view");
+      const canViewUsers = hasPermission(adminUser, "users", "view");
+
       const [productsRes, categoriesRes, ordersRes, usersRes] = await Promise.all([
         api.get("/products?admin=true&limit=1000"),
         api.get("/categories"),
-        api.get("/orders/admin/all"),
-        api.get("/auth/admin/users"),
+        canViewOrders
+          ? api.get("/orders/admin/all")
+          : Promise.resolve({ data: { orders: [] } }),
+        canViewUsers
+          ? api.get("/auth/admin/users")
+          : Promise.resolve({ data: { users: [] } }),
       ]);
 
       setProductsData({
@@ -77,7 +85,7 @@ const Dashboard = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [adminUser]);
 
   useEffect(() => {
     fetchDashboardData();
