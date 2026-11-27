@@ -12,6 +12,7 @@ if (process.env.GEMINI_API_KEY) {
 
 import app, { server, connectDB } from "./app.js";
 import { syncOfferStatuses } from "./controllers/offerController.js";
+import { syncScheduledProducts } from "./controllers/productController.js";
 import { scanAndNotifyDiscountedWishlistAndRecent } from "./services/priceDropService.js";
 
 const PORT = process.env.PORT || 5000;
@@ -32,8 +33,8 @@ if (!process.env.VERCEL) {
     setTimeout(async () => {
       try {
         await connectDB();
-        await syncOfferStatuses();
-        console.log("✓ Offer statuses synchronized");
+        await Promise.all([syncOfferStatuses(), syncScheduledProducts()]);
+        console.log("✓ Offer & scheduled product statuses synchronized");
         await scanAndNotifyDiscountedWishlistAndRecent();
       } catch (err) {
         console.warn("Startup offer sync/discount scan error:", err.message);
@@ -43,7 +44,7 @@ if (!process.env.VERCEL) {
     // Periodic recurring check every 1 minute for accurate schedule transitions and discount alerts
     setInterval(async () => {
       try {
-        await syncOfferStatuses();
+        await Promise.all([syncOfferStatuses(), syncScheduledProducts()]);
         await scanAndNotifyDiscountedWishlistAndRecent();
       } catch (err) {
         console.warn("Periodic sync/scan error:", err.message);

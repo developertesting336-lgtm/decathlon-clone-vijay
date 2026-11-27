@@ -63,6 +63,8 @@ const EditProduct = () => {
     size: "",
     color: "",
     status: "active",
+    publishAt: "",
+    unpublishAt: "",
   });
 
   const [variants, setVariants] = useState([]);
@@ -169,6 +171,16 @@ const EditProduct = () => {
 
         setVariants(loadedVariants);
 
+        const toLocalInput = (val) => {
+          if (!val) return "";
+          const d = new Date(val);
+          if (Number.isNaN(d.getTime())) return "";
+          const pad = (n) => String(n).padStart(2, "0");
+          return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+            d.getHours()
+          )}:${pad(d.getMinutes())}`;
+        };
+
         setFormData({
           name: product.name || "",
           description: product.description || "",
@@ -183,6 +195,8 @@ const EditProduct = () => {
           size: sizeStr,
           color: colorStr,
           status: derivedStatus,
+          publishAt: toLocalInput(product.publishAt),
+          unpublishAt: toLocalInput(product.unpublishAt),
         });
 
         setExistingImages(product.images || []);
@@ -352,6 +366,14 @@ const EditProduct = () => {
       data.append("brand", (formData.brand || "Decathlon").trim());
       data.append("status", formData.status || "active");
       data.append("isActive", String(formData.status === "active"));
+      data.append(
+        "publishAt",
+        formData.publishAt ? new Date(formData.publishAt).toISOString() : ""
+      );
+      data.append(
+        "unpublishAt",
+        formData.unpublishAt ? new Date(formData.unpublishAt).toISOString() : ""
+      );
       data.append("gender", formData.gender || "Unisex");
 
       if (formData.size.trim()) {
@@ -493,11 +515,39 @@ const EditProduct = () => {
                 onChange={handleChange}
                 className="gender-select"
               >
-                <option value="active">Active (Live in Store)</option>
+                <option value="active">Published (Live in Store)</option>
+                <option value="scheduled">Scheduled (Auto-Publish)</option>
                 <option value="draft">Draft (Hidden from Store)</option>
                 <option value="archived">Archived</option>
               </select>
             </div>
+
+            {formData.status === "scheduled" && (
+              <div className="form-group">
+                <label>Launch Date &amp; Time *</label>
+                <input
+                  type="datetime-local"
+                  name="publishAt"
+                  value={formData.publishAt}
+                  onChange={handleChange}
+                  required
+                />
+                <small>Product will automatically publish at this time</small>
+              </div>
+            )}
+
+            {(formData.status === "active" || formData.status === "scheduled") && (
+              <div className="form-group">
+                <label>Auto-Unpublish Date &amp; Time (Optional)</label>
+                <input
+                  type="datetime-local"
+                  name="unpublishAt"
+                  value={formData.unpublishAt}
+                  onChange={handleChange}
+                />
+                <small>Optional: automatically revert to Draft at this time</small>
+              </div>
+            )}
 
             {/* CATEGORIES (MULTI-SELECT DROPDOWN) */}
             <div className="form-group full-width" ref={categoryDropdownRef}>

@@ -807,3 +807,40 @@
 .confirm-delete-btn:hover {
   background: #dc2626;
 }
+
+
+/* Scheduled & Archived Product Status Badges */
+.product-status-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.status-scheduled {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.status-archived {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.status-schedule-time {
+  font-size: 11px;
+  color: #64748b;
+  white-space: nowrap;
+}

@@ -60,6 +60,8 @@ const AddProduct = () => {
     size: "",
     color: "",
     status: "active",
+    publishAt: "",
+    unpublishAt: "",
     onSale: false,
   });
 
@@ -286,6 +288,12 @@ const AddProduct = () => {
       data.append("gender", formData.gender || "Unisex");
       data.append("status", formData.status || "active");
       data.append("isActive", String(formData.status === "active"));
+      if (formData.publishAt) {
+        data.append("publishAt", new Date(formData.publishAt).toISOString());
+      }
+      if (formData.unpublishAt) {
+        data.append("unpublishAt", new Date(formData.unpublishAt).toISOString());
+      }
       data.append("onSale", formData.onSale);
 
       if (formData.size.trim()) {
@@ -426,11 +434,39 @@ const AddProduct = () => {
                 onChange={handleChange}
                 className="gender-select"
               >
-                <option value="active">Active (Live in Store)</option>
+                <option value="active">Published (Live in Store)</option>
+                <option value="scheduled">Scheduled (Auto-Publish)</option>
                 <option value="draft">Draft (Hidden from Store)</option>
                 <option value="archived">Archived</option>
               </select>
             </div>
+
+            {formData.status === "scheduled" && (
+              <div className="form-group">
+                <label>Launch Date &amp; Time *</label>
+                <input
+                  type="datetime-local"
+                  name="publishAt"
+                  value={formData.publishAt}
+                  onChange={handleChange}
+                  required
+                />
+                <small>Product will automatically publish at this time</small>
+              </div>
+            )}
+
+            {(formData.status === "active" || formData.status === "scheduled") && (
+              <div className="form-group">
+                <label>Auto-Unpublish Date &amp; Time (Optional)</label>
+                <input
+                  type="datetime-local"
+                  name="unpublishAt"
+                  value={formData.unpublishAt}
+                  onChange={handleChange}
+                />
+                <small>Optional: automatically revert to Draft at this time</small>
+              </div>
+            )}
 
             {/* CATEGORIES (MULTI-SELECT DROPDOWN) */}
             <div className="form-group full-width" ref={categoryDropdownRef}>

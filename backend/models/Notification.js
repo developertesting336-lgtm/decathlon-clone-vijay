@@ -32,6 +32,7 @@ const notificationSchema = new mongoose.Schema(
         "SUPPORT_TICKET",
         "OFFER",
         "SALE",
+        "PRODUCT_LAUNCH",
       ],
       required: true,
       index: true,

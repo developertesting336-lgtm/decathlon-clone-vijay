@@ -228,11 +228,18 @@ const Products = () => {
           product.subcategory.trim().toLowerCase() ===
             subcategoryFilter.trim().toLowerCase());
 
+      const derivedStatus =
+        product.status || (product.isActive === false ? "draft" : "active");
+
       const matchesStatus =
         statusFilter === "all" ||
         (statusFilter === "active"
-          ? product.isActive === true
-          : product.isActive === false);
+          ? derivedStatus === "active" && product.isActive === true
+          : statusFilter === "scheduled"
+          ? derivedStatus === "scheduled"
+          : statusFilter === "archived"
+          ? derivedStatus === "archived"
+          : derivedStatus === "draft" || product.isActive === false);
 
       const matchesStock =
         stockFilter === "all" ||
@@ -596,8 +603,10 @@ const Products = () => {
               onChange={(e) => setStatusFilter(e.target.value)}
             >
               <option value="all">All Status</option>
-              <option value="active">Active</option>
-              <option value="inactive">Draft / Inactive</option>
+              <option value="active">Published</option>
+              <option value="scheduled">Scheduled</option>
+              <option value="draft">Draft</option>
+              <option value="archived">Archived</option>
             </select>
 
             <select
@@ -857,15 +866,49 @@ const Products = () => {
                         </td>
 
                         <td>
-                          <span
-                            className={
-                              product.isActive
-                                ? "status-active"
-                                : "status-inactive"
+                          {(() => {
+                            const pStatus =
+                              product.status || (product.isActive ? "active" : "draft");
+                            if (pStatus === "scheduled") {
+                              return (
+                                <div className="product-status-stack">
+                                  <span className="status-scheduled">Scheduled</span>
+                                  {product.publishAt && (
+                                    <span className="status-schedule-time">
+                                      {new Date(product.publishAt).toLocaleString("en-IN", {
+                                        day: "2-digit",
+                                        month: "short",
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                      })}
+                                    </span>
+                                  )}
+                                </div>
+                              );
                             }
-                          >
-                            {product.isActive ? "Active" : "Draft"}
-                          </span>
+                            if (pStatus === "archived") {
+                              return <span className="status-archived">Archived</span>;
+                            }
+                            if (pStatus === "active" && product.isActive !== false) {
+                              return (
+                                <div className="product-status-stack">
+                                  <span className="status-active">Published</span>
+                                  {product.unpublishAt && (
+                                    <span className="status-schedule-time">
+                                      Ends{" "}
+                                      {new Date(product.unpublishAt).toLocaleString("en-IN", {
+                                        day: "2-digit",
+                                        month: "short",
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                      })}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            }
+                            return <span className="status-inactive">Draft</span>;
+                          })()}
                         </td>
 
                         <td onClick={(e) => e.stopPropagation()}>

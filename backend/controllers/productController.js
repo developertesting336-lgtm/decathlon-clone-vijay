@@ -5,12 +5,73 @@ import Offer from "../models/Offer.js";
 import { calculateBestOfferForProduct, syncOfferStatuses } from "./offerController.js";
 import { emitHomepageUpdate, emitProductUpdate } from "../socket/socketManager.js";
 import { checkAndNotifyLowStock } from "../services/notificationService.js";
+import { sendAdminNotification } from "../services/notificationService.js";
 import { notifyRestockedSubscribers } from "../services/restockNotificationService.js";
 import { checkAndNotifyPriceDrop } from "../services/priceDropService.js";
 
 import { getMultipleImageUrls } from "../utils/uploadToCloudinary.js";
 import { clearCategoriesCache } from "./categoryController.js";
 import { isRequestAdmin } from "../middleware/authMiddleware.js";
+import { invalidateNamespaces } from "../utils/cache.js";
+
+/**
+ * Automatically publishes scheduled products whose `publishAt` has arrived
+ * and unpublishes active products whose `unpublishAt` has passed.
+ */
+export const syncScheduledProducts = async () => {
+  const now = new Date();
+
+  const publishFilter = {
+    status: "scheduled",
+    publishAt: { $ne: null, $lte: now },
+    $or: [{ unpublishAt: null }, { unpublishAt: { $gt: now } }],
+  };
+
+  const dueToPublish = await Product.find(publishFilter)
+    .select("_id name")
+    .lean();
+
+  const [publishRes, unpublishRes] = await Promise.all([
+    dueToPublish.length > 0
+      ? Product.updateMany(publishFilter, {
+          $set: { status: "active", isActive: true },
+        })
+      : Promise.resolve({ modifiedCount: 0 }),
+    Product.updateMany(
+      {
+        status: "active",
+        unpublishAt: { $ne: null, $lte: now },
+      },
+      { $set: { status: "draft", isActive: false } }
+    ),
+  ]);
+
+  if ((publishRes.modifiedCount || 0) > 0 && dueToPublish.length > 0) {
+    await Promise.all(
+      dueToPublish.map((prod) =>
+        sendAdminNotification({
+          title: "Scheduled Product Launched",
+          body: `"${prod.name}" has been automatically published and is now live in the store.`,
+          type: "PRODUCT_LAUNCH",
+          url: "/products",
+        }).catch(() => {})
+      )
+    );
+  }
+
+  if ((publishRes.modifiedCount || 0) > 0 || (unpublishRes.modifiedCount || 0) > 0) {
+    await invalidateNamespaces("products", "categories").catch(() => {});
+    emitHomepageUpdate("products_schedule_synced", {
+      published: publishRes.modifiedCount || 0,
+      unpublished: unpublishRes.modifiedCount || 0,
+    });
+  }
+
+  return {
+    published: publishRes.modifiedCount || 0,
+    unpublished: unpublishRes.modifiedCount || 0,
+  };
+};
 
 /*
 ========================================
@@ -284,6 +345,8 @@ const createProduct = async (req, res) => {
       variants,
       status,
       isActive,
+      publishAt,
+      unpublishAt,
     } = req.body;
 
     /*
@@ -302,14 +365,45 @@ const createProduct = async (req, res) => {
     const pStock = toScalar(stock, 0);
     const pBrand = toScalar(brand, "Decathlon");
     const pGender = toScalar(gender, "Unisex");
+
+    const parseOptionalDate = (val) => {
+      const scalar = toScalar(val);
+      if (!scalar || String(scalar).trim() === "" || scalar === "null") return null;
+      const d = new Date(scalar);
+      return Number.isNaN(d.getTime()) ? null : d;
+    };
+
+    const pPublishAt = parseOptionalDate(publishAt);
+    const pUnpublishAt = parseOptionalDate(unpublishAt);
+
+    if (pPublishAt && pUnpublishAt && pUnpublishAt <= pPublishAt) {
+      return res.status(400).json({
+        message: "Unpublish date must be after the scheduled publish date",
+      });
+    }
+
     const rawStatus = String(toScalar(status, "active")).trim().toLowerCase();
-    const pStatus = ["active", "draft", "archived"].includes(rawStatus)
+    let pStatus = ["active", "draft", "scheduled", "archived"].includes(rawStatus)
       ? rawStatus
       : "active";
+
+    if (pStatus === "scheduled") {
+      if (!pPublishAt) {
+        return res.status(400).json({
+          message: "Scheduled launch date & time is required when status is Scheduled",
+        });
+      }
+      if (pPublishAt <= new Date()) {
+        pStatus = "active";
+      }
+    }
+
     const pIsActive =
-      isActive !== undefined
-        ? toScalar(isActive) === true || toScalar(isActive) === "true"
-        : pStatus === "active";
+      pStatus === "active"
+        ? isActive !== undefined
+          ? toScalar(isActive) === true || toScalar(isActive) === "true"
+          : true
+        : false;
 
     /*
     VALIDATION
@@ -374,6 +468,8 @@ const createProduct = async (req, res) => {
       variants: productVariants,
       status: pStatus,
       isActive: pIsActive,
+      publishAt: pPublishAt,
+      unpublishAt: pUnpublishAt,
     });
 
     /*
@@ -443,6 +539,11 @@ const getProducts = async (req, res) => {
     */
 
     const isAdmin = admin === "true" && isRequestAdmin(req);
+    try {
+      await syncScheduledProducts();
+    } catch (syncErr) {
+      console.warn("Product schedule sync warning:", syncErr.message);
+    }
     if (!isAdmin) {
       filter.isActive = true;
     }
@@ -1352,11 +1453,49 @@ const updateProduct = async (req, res) => {
     ACTIVE STATUS & PRODUCT STATUS
     */
 
+    if (req.body.publishAt !== undefined) {
+      const val = toScalar(req.body.publishAt);
+      product.publishAt =
+        !val || String(val).trim() === "" || val === "null" ? null : new Date(val);
+    }
+    if (req.body.unpublishAt !== undefined) {
+      const val = toScalar(req.body.unpublishAt);
+      product.unpublishAt =
+        !val || String(val).trim() === "" || val === "null" ? null : new Date(val);
+    }
+
+    if (
+      product.publishAt &&
+      product.unpublishAt &&
+      !Number.isNaN(new Date(product.publishAt).getTime()) &&
+      !Number.isNaN(new Date(product.unpublishAt).getTime()) &&
+      new Date(product.unpublishAt) <= new Date(product.publishAt)
+    ) {
+      return res.status(400).json({
+        message: "Unpublish date must be after the scheduled publish date",
+      });
+    }
+
     if (req.body.status !== undefined) {
       const rawStatus = String(toScalar(req.body.status, "active")).trim().toLowerCase();
-      if (["active", "draft", "archived"].includes(rawStatus)) {
-        product.status = rawStatus;
-        product.isActive = rawStatus === "active";
+      if (["active", "draft", "scheduled", "archived"].includes(rawStatus)) {
+        if (rawStatus === "scheduled") {
+          if (!product.publishAt || Number.isNaN(new Date(product.publishAt).getTime())) {
+            return res.status(400).json({
+              message: "Scheduled launch date & time is required when status is Scheduled",
+            });
+          }
+          if (new Date(product.publishAt) <= new Date()) {
+            product.status = "active";
+            product.isActive = true;
+          } else {
+            product.status = "scheduled";
+            product.isActive = false;
+          }
+        } else {
+          product.status = rawStatus;
+          product.isActive = rawStatus === "active";
+        }
       }
     } else if (isActive !== undefined) {
       const activeVal = toScalar(isActive);

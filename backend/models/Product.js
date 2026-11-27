@@ -162,8 +162,20 @@ const productSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ["active", "draft", "archived"],
+      enum: ["active", "draft", "scheduled", "archived"],
       default: "active",
+      index: true,
+    },
+
+    publishAt: {
+      type: Date,
+      default: null,
+      index: true,
+    },
+
+    unpublishAt: {
+      type: Date,
+      default: null,
       index: true,
     },
 
