@@ -2,8 +2,8 @@ import redis from "../config/redis.js";
 
 const VERSION_KEY_PREFIX = "cache:ver:";
 const L1_MAX_ENTRIES = 500;
-const L1_MAX_TTL_MS = 15 * 1000;
-const VERSION_CACHE_TTL_MS = 3 * 1000;
+const L1_MAX_TTL_MS = 60 * 1000;
+const VERSION_CACHE_TTL_MS = 10 * 1000;
 
 const l1Cache = new Map();
 const versionCache = new Map();

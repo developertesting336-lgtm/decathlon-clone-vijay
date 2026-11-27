@@ -26,6 +26,19 @@ export const cacheResponse = (
     }
 
     const scope = varyByAdmin && isRequestAdmin(req) ? "admin" : "public";
+    if (scope === "public" && !req.headers?.authorization) {
+      const maxAge = Math.min(30, ttlSeconds);
+      res.setHeader(
+        "Cache-Control",
+        `public, max-age=${maxAge}, s-maxage=${ttlSeconds}, stale-while-revalidate=60`
+      );
+    } else {
+      res.setHeader("Cache-Control", "private, no-store");
+    }
+    if (varyByAdmin) {
+      res.setHeader("Vary", "Authorization");
+    }
+
     const key = await buildCacheKey(namespace, req, scope);
 
     const cached = await getCached(key);
