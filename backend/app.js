@@ -29,6 +29,7 @@ import registrationRoutes from "./routes/registrationRoutes.js";
 import loginRoutes from "./routes/loginRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
 import aiRoutes from "./routes/aiRoutes.js";
+import policyRoutes from "./routes/policyRoutes.js";
 import emailRoutes from "./routes/emailRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
 import reviewRoutes from "./routes/reviewRoutes.js";
@@ -216,6 +217,7 @@ app.use("/api/payment", paymentRoutes);
 app.use("/api/banners", bannerRoutes);
 
 app.use("/api/ai", aiRoutes);
+app.use("/api/policies", policyRoutes);
 app.use("/api/email", emailRoutes);
 app.use("/api/notifications", notificationRoutes);
 

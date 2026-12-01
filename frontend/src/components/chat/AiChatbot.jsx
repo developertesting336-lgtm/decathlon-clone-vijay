@@ -367,6 +367,7 @@ const AiChatbot = () => {
           sender: "ai",
           type: response.data.type || "faq",
           text: response.data.reply || "Here is what I found for you:",
+          sources: response.data.sources || [],
           products: response.data.products || [],
           orders: response.data.orders || [],
           ticket: response.data.ticket || null,
@@ -723,6 +724,17 @@ const AiChatbot = () => {
                     <div className="ai-bubble-content">
                       {renderFormattedText(msg.text)}
                     </div>
+
+                    {isAi && Array.isArray(msg.sources) && msg.sources.length > 0 && (
+                      <div className="ai-policy-sources">
+                        {msg.sources.map((src, srcIdx) => (
+                          <span key={srcIdx} className="ai-policy-source-pill">
+                            📄 {src.category}
+                            {src.documentName ? ` (${src.documentName})` : ""}
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
                     {/* WELCOME QUICK ACTION BUTTONS (ON INITIAL MESSAGE) */}
                     {isAi && index === 0 && (

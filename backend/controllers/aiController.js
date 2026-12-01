@@ -15,6 +15,10 @@ import {
   createSupportRequest,
 } from "../services/aiSupportService.js";
 import { emitSupportTicketUpdate } from "../socket/socketManager.js";
+import {
+  answerPolicyQuestion,
+  POLICY_NOT_FOUND_FALLBACK,
+} from "../services/rag/policyRagService.js";
 
 /*
 =========================================================
@@ -133,6 +137,8 @@ export const handleAIChat = async (req, res) => {
     let ticketInfo = null;
     let supportContext = "";
     let followUpSuggestions = [];
+    let policySources = [];
+    let usedPolicyRag = false;
 
     // =========================================================
     // INTENT & ENTITY DETECTION
@@ -188,10 +194,22 @@ export const handleAIChat = async (req, res) => {
         lowerQuery
       );
 
+    const isAdditionalPolicyQuery =
+      !isHumanSupportQuery &&
+      !isOrderQuery &&
+      !isReturnQuery &&
+      !isRefundQuery &&
+      !isPaymentQuery &&
+      !isWarrantyQuery &&
+      /\b(shipping (policy|charge|charges|fee|fees|cost|timeline|time)|delivery (policy|charge|charges|fee|fees|time|timeline)|cancel(lation)? policy|cancel (my )?order|privacy policy|personal data|terms (and|&) conditions|terms of (use|service)|exchange policy)\b/i.test(
+        lowerQuery
+      );
+
     const isAccountQuery =
       !isHumanSupportQuery &&
       !isOrderQuery &&
       !isReturnQuery &&
+      !isAdditionalPolicyQuery &&
       /\b(profile|address|delivery address|change.*(address|profile|name|email|phone)|update.*(address|profile|name|email|phone)|forgot password|manage account|my account|account settings)\b/i.test(
         lowerQuery
       );
@@ -203,6 +221,7 @@ export const handleAIChat = async (req, res) => {
       !isRefundQuery &&
       !isPaymentQuery &&
       !isWarrantyQuery &&
+      !isAdditionalPolicyQuery &&
       !isAccountQuery &&
       detectShoppingIntent(effectiveQuery || userQuery);
 
@@ -302,13 +321,7 @@ export const handleAIChat = async (req, res) => {
       detectedIntent = "return_info";
       responseType = "return_info";
       finalSelected = "Return Policy Help";
-      const matchedKnowledge = await findMatchingKnowledge("return policy");
-      if (matchedKnowledge) {
-        matchedKeywords = matchedKnowledge.matchedKeywords || [];
-        relevanceScores = `${matchedKnowledge.topic} (${matchedKnowledge.score})`;
-      }
 
-      const returnData = await getReturnPolicy();
       let orderReturnPrefix = "";
       const returnOrderMatch =
         (effectiveQuery || userQuery || "").match(/#([a-f0-9]{6,24})\b/i) ||
@@ -323,21 +336,35 @@ export const handleAIChat = async (req, res) => {
         if (ordRes.success && ordRes.orders.length > 0) {
           formattedOrders = ordRes.orders;
           const targetOrd = ordRes.orders[0];
-          orderReturnPrefix = `**Order \`#${targetOrd.shortId}\` (${targetOrd.orderStatus.toUpperCase()}):**\n`;
+          orderReturnPrefix = `**Order \`#${targetOrd.shortId}\` (${targetOrd.orderStatus.toUpperCase()}):**\n\n`;
         }
       }
 
-      finalReply = `🔄 **${returnData.policyTitle}**\n\n${orderReturnPrefix}` +
-        returnData.highlights.map((h) => `- ${h}`).join("\n") +
-        `\n\n**How to Return Online:**\n` +
-        returnData.onlineReturnSteps.join("\n") +
-        `\n\nReady to initiate? Visit **[My Account > Orders & Returns](/account/orders-returns)**!`;
-      supportContext = "Provided 30-day return policy, online return steps, and store return guidance.";
-      followUpSuggestions = [
-        "Track My Order",
-        "Where is my refund?",
-        "Talk to Support",
-      ];
+      const ragResult = await answerPolicyQuestion(effectiveQuery || userQuery, normalizedHistory);
+      if (!ragResult.unavailable) {
+        usedPolicyRag = true;
+        if (ragResult.found) {
+          responseType = "policy_rag";
+          policySources = ragResult.sources;
+          finalReply = `${orderReturnPrefix}${ragResult.reply}`;
+        } else {
+          finalReply = `${orderReturnPrefix}${POLICY_NOT_FOUND_FALLBACK}`;
+        }
+      } else {
+        const matchedKnowledge = await findMatchingKnowledge("return policy");
+        if (matchedKnowledge) {
+          matchedKeywords = matchedKnowledge.matchedKeywords || [];
+          relevanceScores = `${matchedKnowledge.topic} (${matchedKnowledge.score})`;
+        }
+        const returnData = await getReturnPolicy();
+        finalReply = `🔄 **${returnData.policyTitle}**\n\n${orderReturnPrefix}` +
+          returnData.highlights.map((h) => `- ${h}`).join("\n") +
+          `\n\n**How to Return Online:**\n` +
+          returnData.onlineReturnSteps.join("\n") +
+          `\n\nReady to initiate? Visit **[My Account > Orders & Returns](/account/orders-returns)**!`;
+        supportContext = "Provided return policy, online return steps, and store return guidance.";
+      }
+      followUpSuggestions = buildPolicySuggestions(effectiveQuery || userQuery, "return");
     }
 
     // =========================================================
@@ -359,17 +386,26 @@ export const handleAIChat = async (req, res) => {
             .join("\n") +
           `\n\n`;
       }
-      finalReply = `💰 **Decathlon Refund Guidelines & Timelines:**\n\n${userRefundNote}` +
-        `- **Online Payments (UPI/Cards/NetBanking):** Refunds are processed within **5 to 7 business days** to your original payment source.\n` +
-        `- **Cash on Delivery (COD):** Transferred directly via NEFT/UPI within **3 to 5 business days** once bank details are submitted.\n` +
-        `- **In-Store Returns:** Instant store credit or immediate bank reversal when returned in person at any store.\n\n` +
-        `Track return progress anytime under **[Orders & Returns](/account/orders-returns)**.`;
-      supportContext = "Provided refund timelines: 5-7 days online, 3-5 days COD.";
-      followUpSuggestions = [
-        "Track My Order",
-        "Payment Help",
-        "Talk to Support",
-      ];
+
+      const ragResult = await answerPolicyQuestion(effectiveQuery || userQuery, normalizedHistory);
+      if (!ragResult.unavailable) {
+        usedPolicyRag = true;
+        if (ragResult.found) {
+          responseType = "policy_rag";
+          policySources = ragResult.sources;
+          finalReply = `${userRefundNote}${ragResult.reply}`;
+        } else {
+          finalReply = `${userRefundNote}${POLICY_NOT_FOUND_FALLBACK}`;
+        }
+      } else {
+        finalReply = `💰 **Decathlon Refund Guidelines & Timelines:**\n\n${userRefundNote}` +
+          `- **Online Payments (UPI/Cards/NetBanking):** Refunds are processed within **5 to 7 business days** to your original payment source.\n` +
+          `- **Cash on Delivery (COD):** Transferred directly via NEFT/UPI within **3 to 5 business days** once bank details are submitted.\n` +
+          `- **In-Store Returns:** Instant store credit or immediate bank reversal when returned in person at any store.\n\n` +
+          `Track return progress anytime under **[Orders & Returns](/account/orders-returns)**.`;
+        supportContext = "Provided refund timelines: 5-7 days online, 3-5 days COD.";
+      }
+      followUpSuggestions = buildPolicySuggestions(effectiveQuery || userQuery, "refund");
     }
 
     // =========================================================
@@ -420,25 +456,66 @@ export const handleAIChat = async (req, res) => {
       detectedIntent = "warranty_info";
       responseType = "warranty_info";
       finalSelected = "Warranty Information";
-      const matchedKnowledge = await findMatchingKnowledge("warranty");
-      if (matchedKnowledge) {
-        matchedKeywords = matchedKnowledge.matchedKeywords || [];
-        relevanceScores = `${matchedKnowledge.topic} (${matchedKnowledge.score})`;
-      }
 
-      const warrantyData = await getWarrantyInformation(lowerQuery);
-      finalReply = `🛡️ **Decathlon Warranty & Guarantee:**\n\n` +
-        `- **Standard Protection:** ${warrantyData.standardWarranty}\n\n` +
-        `**Extended Coverage:**\n` +
-        warrantyData.extendedWarranty.map((w) => `- ${w}`).join("\n") +
-        `\n\n**How to Claim Warranty:**\n` +
-        warrantyData.claimProcess.join("\n");
-      supportContext = "Provided 2-year warranty details and claim instructions.";
-      followUpSuggestions = [
-        "Find a Product",
-        "Return policy",
-        "Talk to Support",
-      ];
+      const ragResult = await answerPolicyQuestion(effectiveQuery || userQuery, normalizedHistory);
+      if (!ragResult.unavailable) {
+        usedPolicyRag = true;
+        if (ragResult.found) {
+          responseType = "policy_rag";
+          policySources = ragResult.sources;
+          finalReply = ragResult.reply;
+        } else {
+          finalReply = POLICY_NOT_FOUND_FALLBACK;
+        }
+      } else {
+        const matchedKnowledge = await findMatchingKnowledge("warranty");
+        if (matchedKnowledge) {
+          matchedKeywords = matchedKnowledge.matchedKeywords || [];
+          relevanceScores = `${matchedKnowledge.topic} (${matchedKnowledge.score})`;
+        }
+
+        const warrantyData = await getWarrantyInformation(lowerQuery);
+        finalReply = `🛡️ **Decathlon Warranty & Guarantee:**\n\n` +
+          `- **Standard Protection:** ${warrantyData.standardWarranty}\n\n` +
+          `**Extended Coverage:**\n` +
+          warrantyData.extendedWarranty.map((w) => `- ${w}`).join("\n") +
+          `\n\n**How to Claim Warranty:**\n` +
+          warrantyData.claimProcess.join("\n");
+        supportContext = "Provided warranty details and claim instructions.";
+      }
+      followUpSuggestions = buildPolicySuggestions(effectiveQuery || userQuery, "warranty");
+    }
+
+    // =========================================================
+    // 6B. ADDITIONAL POLICY QUERIES (SHIPPING, CANCELLATION, PRIVACY, TERMS, EXCHANGE)
+    // =========================================================
+    else if (isAdditionalPolicyQuery) {
+      detectedIntent = "policy_rag";
+      finalSelected = "Policy RAG Pipeline";
+
+      const ragResult = await answerPolicyQuestion(effectiveQuery || userQuery, normalizedHistory);
+      if (!ragResult.unavailable) {
+        usedPolicyRag = true;
+        if (ragResult.found) {
+          responseType = "policy_rag";
+          policySources = ragResult.sources;
+          finalReply = ragResult.reply;
+        } else {
+          responseType = "fallback";
+          finalReply = POLICY_NOT_FOUND_FALLBACK;
+        }
+      } else {
+        const matchedKnowledge = await findMatchingKnowledge(effectiveQuery || userQuery);
+        if (matchedKnowledge) {
+          responseType = matchedKnowledge.category || "faq";
+          supportContext = matchedKnowledge.answer;
+          finalReply = matchedKnowledge.answer;
+        } else {
+          responseType = "fallback";
+          finalReply = POLICY_NOT_FOUND_FALLBACK;
+        }
+      }
+      followUpSuggestions = buildPolicySuggestions(effectiveQuery || userQuery, "general");
     }
 
     // =========================================================
@@ -572,23 +649,40 @@ export const handleAIChat = async (req, res) => {
           "2-year warranty",
         ];
       } else {
-        // Strict fallback when no knowledge reaches threshold and no intent matches
-        detectedIntent = "unknown_fallback";
-        responseType = "fallback";
-        finalSelected = "Fallback (no match reached threshold)";
-        finalReply = "I couldn't find an exact answer for that. Could you please provide a little more detail?";
-        followUpSuggestions = [
-          "Find a Product",
-          "Track My Order",
-          "Return policy",
-          "Talk to Support",
-        ];
+        // Try RAG policy lookup for paraphrased policy questions before falling back
+        const ragResult = await answerPolicyQuestion(effectiveQuery || userQuery, normalizedHistory);
+        if (!ragResult.unavailable && ragResult.found) {
+          detectedIntent = "policy_rag";
+          responseType = "policy_rag";
+          finalSelected = "Policy RAG Pipeline";
+          usedPolicyRag = true;
+          policySources = ragResult.sources;
+          finalReply = ragResult.reply;
+          followUpSuggestions = [
+            "Return policy",
+            "Shipping policy",
+            "Track My Order",
+            "Talk to Support",
+          ];
+        } else {
+          // Strict fallback when no knowledge reaches threshold and no intent matches
+          detectedIntent = "unknown_fallback";
+          responseType = "fallback";
+          finalSelected = "Fallback (no match reached threshold)";
+          finalReply = "I couldn't find an exact answer for that. Could you please provide a little more detail?";
+          followUpSuggestions = [
+            "Find a Product",
+            "Track My Order",
+            "Return policy",
+            "Talk to Support",
+          ];
+        }
       }
     }
 
-    // Grounded LLM generation (if configured)
+    // Grounded LLM generation (if configured, skip when RAG already generated grounded response)
     const geminiKey = process.env.GEMINI_API_KEY;
-    if (geminiKey && !isOrderQuery && responseType !== "fallback") {
+    if (geminiKey && !usedPolicyRag && !isOrderQuery && responseType !== "fallback") {
       try {
         const llmGenerated = await callGeminiLLM({
           apiKey: geminiKey,
@@ -653,6 +747,7 @@ export const handleAIChat = async (req, res) => {
       success: true,
       type: responseType,
       reply: finalReply,
+      sources: policySources,
       products: formattedProducts,
       orders: formattedOrders,
       ticket: ticketInfo,
@@ -1276,6 +1371,35 @@ function generateFollowUpSuggestions(query, products = [], matchedKnowledge = nu
   ];
 }
 
+function buildPolicySuggestions(query = "", topic = "general") {
+  const q = String(query).toLowerCase();
+
+  if (topic === "return" || /\b(return|exchange|damaged|wrong)\b/.test(q)) {
+    if (/\b(underwear|socks|swimwear|hygiene|eligible|eligibility)\b/.test(q)) {
+      return ["Damaged or wrong item return", "Refund timelines", "Talk to Support"];
+    }
+    return ["Exchange Policy", "Refund timelines", "Talk to Support"];
+  }
+
+  if (topic === "refund" || /\b(refund|money back)\b/.test(q)) {
+    return ["UPI vs Card refund time", "COD refund process", "Talk to Support"];
+  }
+
+  if (topic === "warranty" || /\b(warranty|guarantee)\b/.test(q)) {
+    return ["How to claim warranty", "Return policy", "Talk to Support"];
+  }
+
+  if (/\b(shipping|delivery|click & collect)\b/.test(q)) {
+    return ["Free shipping threshold", "Click & Collect", "Talk to Support"];
+  }
+
+  if (/\b(cancel|cancellation)\b/.test(q)) {
+    return ["Cancel after dispatch", "Refund timelines", "Talk to Support"];
+  }
+
+  return ["Return policy", "Shipping policy", "Warranty policy", "Talk to Support"];
+}
+
 /**
  * Clean text for NLP matching (lowercase, strip special chars, collapse spaces)
  */
@@ -1545,7 +1669,8 @@ ${orderContext ? `Order Information:\n${orderContext}\n` : ""}
 
 Never invent fake products or prices. Ground your answers strictly in the real catalog provided above!`;
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+  const chatModel = process.env.GEMINI_CHAT_MODEL || "gemini-3.8-flash";
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${chatModel}:generateContent?key=${apiKey}`;
 
   // Multi-turn conversation history
   const contents = [];

@@ -15,6 +15,7 @@ import {
   MdClose,
 } from "react-icons/md";
 import api from "../api/axios";
+import PolicyDocumentsPanel from "../components/PolicyDocumentsPanel";
 import "../styles/AiKnowledgeManager.css";
 
 const CATEGORIES = [
@@ -51,6 +52,7 @@ const emptyForm = {
 };
 
 const AiKnowledgeManager = () => {
+  const [activeTab, setActiveTab] = useState("knowledge");
   const [knowledgeList, setKnowledgeList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState(null);
@@ -295,6 +297,28 @@ const AiKnowledgeManager = () => {
         </div>
       )}
 
+      {/* TAB SWITCHER */}
+      <div style={{ display: "flex", gap: "10px", margin: "16px 0" }}>
+        <button
+          type="button"
+          className={activeTab === "knowledge" ? "add-ai-btn" : "refresh-ai-btn"}
+          onClick={() => setActiveTab("knowledge")}
+        >
+          Knowledge Topics
+        </button>
+        <button
+          type="button"
+          className={activeTab === "policies" ? "add-ai-btn" : "refresh-ai-btn"}
+          onClick={() => setActiveTab("policies")}
+        >
+          Policy Documents (RAG)
+        </button>
+      </div>
+
+      {activeTab === "policies" ? (
+        <PolicyDocumentsPanel />
+      ) : (
+        <>
       {/* CONTROLS (SEARCH, STATUS & CATEGORY TABS) */}
       <div className="ai-controls-bar">
         <div className="ai-controls-top">
@@ -589,6 +613,8 @@ const AiKnowledgeManager = () => {
             </form>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );
