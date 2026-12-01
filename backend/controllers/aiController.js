@@ -158,7 +158,7 @@ export const handleAIChat = async (req, res) => {
 
     const isReturnQuery =
       !isHumanSupportQuery &&
-      /\b(return|returns|how (can|do) i return|want to return|exchange|replace item|return policy|return a product|can i return)\b/i.test(
+      /\b(return|returns|returnable|non-returnable|return eligibility|eligible for return|send back|how (can|do) i return|want to return|exchange|replace item|return policy|return a product|can i return)\b/i.test(
         lowerQuery
       );
 
@@ -262,14 +262,12 @@ export const handleAIChat = async (req, res) => {
 
       if (userId) {
         const rawQuery = effectiveQuery || userQuery || "";
-        const orderIdMatch =
-          rawQuery.match(/#([a-f0-9]{6,24})\b/i) ||
-          rawQuery.match(/\border\s*(?:id|number|#)?\s*[:#-]?\s*([a-f0-9]{6,24})\b/i);
-        const requestedOrderId = orderIdMatch ? orderIdMatch[1] : null;
+        const { orderId: requestedOrderId, date: requestedDate } = extractOrderQueryFilters(rawQuery);
 
         const orderResult = await getUserOrders(userId, {
           limit: 3,
           orderId: requestedOrderId,
+          date: requestedDate,
         });
         if (orderResult.success && orderResult.orders.length > 0) {
           formattedOrders = orderResult.orders;
@@ -280,6 +278,8 @@ export const handleAIChat = async (req, res) => {
           );
           const headerText = requestedOrderId
             ? `📦 **Order Details for \`#${latest.shortId}\`:**`
+            : requestedDate
+            ? `📦 **Orders found on ${requestedDate} (${formattedOrders.length}):**`
             : `📦 **Found ${formattedOrders.length} recent order${
                 formattedOrders.length > 1 ? "s" : ""
               } in your account:**`;
@@ -299,6 +299,9 @@ export const handleAIChat = async (req, res) => {
         } else if (requestedOrderId) {
           finalReply = `I couldn't find **Order \`#${requestedOrderId.toUpperCase()}\`** in your Decathlon account. Please double-check the order ID or view all your orders in [Orders & Returns](/account/orders-returns).`;
           supportContext = `User requested order #${requestedOrderId}, but no matching order was found.`;
+        } else if (requestedDate) {
+          finalReply = `I couldn't find any orders placed on **${requestedDate}** in your Decathlon account. You can view all your orders in [Orders & Returns](/account/orders-returns).`;
+          supportContext = `User requested orders on ${requestedDate}, but no matching order was found.`;
         } else {
           finalReply = `I checked your Decathlon account, but found no active orders placed yet. 🏃‍♂️\n\n${
             matchedKnowledge?.answer || "Once you place an order, live shipping status and delivery tracking will update here automatically! Would you like help finding gear?"
@@ -322,25 +325,18 @@ export const handleAIChat = async (req, res) => {
       responseType = "return_info";
       finalSelected = "Return Policy Help";
 
-      let orderReturnPrefix = "";
-      const returnOrderMatch =
-        (effectiveQuery || userQuery || "").match(/#([a-f0-9]{6,24})\b/i) ||
-        (effectiveQuery || userQuery || "").match(
-          /\border\s*(?:id|number|#)?\s*[:#-]?\s*([a-f0-9]{6,24})\b/i
-        );
-      if (userId && returnOrderMatch) {
-        const ordRes = await getUserOrders(userId, {
-          limit: 1,
-          orderId: returnOrderMatch[1],
-        });
-        if (ordRes.success && ordRes.orders.length > 0) {
-          formattedOrders = ordRes.orders;
-          const targetOrd = ordRes.orders[0];
-          orderReturnPrefix = `**Order \`#${targetOrd.shortId}\` (${targetOrd.orderStatus.toUpperCase()}):**\n\n`;
-        }
+      const {
+        formattedOrders: matchedPolicyOrders,
+        orderContext: returnOrderContext,
+        orderPrefix: orderReturnPrefix,
+      } = await fetchOrderContextForPolicy(userId, effectiveQuery || userQuery);
+      if (matchedPolicyOrders.length > 0) {
+        formattedOrders = matchedPolicyOrders;
       }
 
-      const ragResult = await answerPolicyQuestion(effectiveQuery || userQuery, normalizedHistory);
+      const ragResult = await answerPolicyQuestion(effectiveQuery || userQuery, normalizedHistory, {
+        orderContext: returnOrderContext,
+      });
       if (!ragResult.unavailable) {
         usedPolicyRag = true;
         if (ragResult.found) {
@@ -387,13 +383,25 @@ export const handleAIChat = async (req, res) => {
           `\n\n`;
       }
 
-      const ragResult = await answerPolicyQuestion(effectiveQuery || userQuery, normalizedHistory);
+      const {
+        formattedOrders: matchedRefundOrders,
+        orderContext: refundOrderContext,
+      } = await fetchOrderContextForPolicy(userId, effectiveQuery || userQuery, {
+        forceIncludeOrders: true,
+      });
+      if (matchedRefundOrders.length > 0) {
+        formattedOrders = matchedRefundOrders;
+      }
+
+      const ragResult = await answerPolicyQuestion(effectiveQuery || userQuery, normalizedHistory, {
+        orderContext: refundOrderContext,
+      });
       if (!ragResult.unavailable) {
         usedPolicyRag = true;
         if (ragResult.found) {
           responseType = "policy_rag";
           policySources = ragResult.sources;
-          finalReply = `${userRefundNote}${ragResult.reply}`;
+          finalReply = ragResult.reply;
         } else {
           finalReply = `${userRefundNote}${POLICY_NOT_FOUND_FALLBACK}`;
         }
@@ -493,7 +501,17 @@ export const handleAIChat = async (req, res) => {
       detectedIntent = "policy_rag";
       finalSelected = "Policy RAG Pipeline";
 
-      const ragResult = await answerPolicyQuestion(effectiveQuery || userQuery, normalizedHistory);
+      const {
+        formattedOrders: matchedPolicyOrders,
+        orderContext: policyOrderContext,
+      } = await fetchOrderContextForPolicy(userId, effectiveQuery || userQuery);
+      if (matchedPolicyOrders.length > 0) {
+        formattedOrders = matchedPolicyOrders;
+      }
+
+      const ragResult = await answerPolicyQuestion(effectiveQuery || userQuery, normalizedHistory, {
+        orderContext: policyOrderContext,
+      });
       if (!ragResult.unavailable) {
         usedPolicyRag = true;
         if (ragResult.found) {
@@ -1398,6 +1416,117 @@ function buildPolicySuggestions(query = "", topic = "general") {
   }
 
   return ["Return policy", "Shipping policy", "Warranty policy", "Talk to Support"];
+}
+
+function extractOrderQueryFilters(rawQuery = "") {
+  const q = String(rawQuery || "");
+  const orderIdMatch =
+    q.match(/#([a-f0-9]{6,24})\b/i) ||
+    q.match(/\border\s*(?:id|number|#)?\s*[:#-]?\s*([a-f0-9]{6,24})\b/i);
+  const orderId = orderIdMatch ? orderIdMatch[1] : null;
+
+  let date = null;
+  const isoMatch = q.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  if (isoMatch) {
+    date = isoMatch[1];
+  } else {
+    const dmyMatch = q.match(/\b(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})\b/);
+    if (dmyMatch) {
+      const dd = dmyMatch[1].padStart(2, "0");
+      const mm = dmyMatch[2].padStart(2, "0");
+      date = `${dmyMatch[3]}-${mm}-${dd}`;
+    } else {
+      const months = {
+        jan: "01", january: "01",
+        feb: "02", february: "02",
+        mar: "03", march: "03",
+        apr: "04", april: "04",
+        may: "05",
+        jun: "06", june: "06",
+        jul: "07", july: "07",
+        aug: "08", august: "08",
+        sep: "09", sept: "09", september: "09",
+        oct: "10", october: "10",
+        nov: "11", november: "11",
+        dec: "12", december: "12",
+      };
+      const monthNames = Object.keys(months).join("|");
+      const dayFirstRegex = new RegExp(`\\b(\\d{1,2})\\s+(${monthNames})(?:\\s*,?\\s*(\\d{4}))?\\b`, "i");
+      const monthFirstRegex = new RegExp(`\\b(${monthNames})\\s+(\\d{1,2})(?:\\s*,?\\s*(\\d{4}))?\\b`, "i");
+
+      const currentYear = String(new Date().getFullYear());
+      const m1 = q.match(dayFirstRegex);
+      const m2 = !m1 ? q.match(monthFirstRegex) : null;
+
+      if (m1) {
+        const dd = m1[1].padStart(2, "0");
+        const mm = months[m1[2].toLowerCase()];
+        const yyyy = m1[3] || currentYear;
+        date = `${yyyy}-${mm}-${dd}`;
+      } else if (m2) {
+        const mm = months[m2[1].toLowerCase()];
+        const dd = m2[2].padStart(2, "0");
+        const yyyy = m2[3] || currentYear;
+        date = `${yyyy}-${mm}-${dd}`;
+      }
+    }
+  }
+
+  return { orderId, date };
+}
+
+function formatOrdersForPrompt(orders = []) {
+  return orders
+    .map(
+      (o) =>
+        `- Order #${o.shortId}: Status=${o.orderStatus.toUpperCase()}, OrderDate=${o.orderDateISO} (${o.daysSinceOrder} days ago), EstDelivery=${o.estDeliveryDate}, DeliveredDate=${o.deliveredDateISO || "Not delivered yet"}${o.daysSinceDelivery !== null ? ` (${o.daysSinceDelivery} days ago)` : ""}, Payment=${o.paymentMethod} (${o.paymentStatus}), Total=₹${o.totalAmount}, Items=${o.items.map((i) => `${i.name} x${i.quantity}`).join(", ")}`
+    )
+    .join("\n");
+}
+
+async function fetchOrderContextForPolicy(userId, rawQuery = "", options = {}) {
+  if (!userId) {
+    return { formattedOrders: [], orderContext: null, orderPrefix: "" };
+  }
+
+  const q = String(rawQuery || "");
+  const { orderId, date } = extractOrderQueryFilters(q);
+  const mentionsPersonalOrder =
+    Boolean(options.forceIncludeOrders || orderId || date) ||
+    /\b(my order|my recent order|my last order|my latest order|my purchase|this order|order status|i ordered|not arrived|has not arrived)\b/i.test(q);
+
+  if (!mentionsPersonalOrder) {
+    return { formattedOrders: [], orderContext: null, orderPrefix: "" };
+  }
+
+  const ordRes = await getUserOrders(userId, { limit: 3, orderId, date });
+  if (!ordRes.success || !ordRes.orders || ordRes.orders.length === 0) {
+    if (date && !orderId) {
+      // Fetch recent orders so AI can compare against actual orders in DB
+      const recentRes = await getUserOrders(userId, { limit: 3 });
+      if (recentRes.success && recentRes.orders?.length > 0) {
+        return {
+          formattedOrders: recentRes.orders,
+          orderContext: `NO orders were found placed on ${date}.\nCustomer's actual recent orders in database:\n${formatOrdersForPrompt(recentRes.orders)}`,
+          orderPrefix: "",
+        };
+      }
+    }
+
+    const notFoundContext = orderId
+      ? `Customer asked about Order #${orderId.toUpperCase()}, but NO matching order was found in their account.`
+      : date
+      ? `Customer asked about orders on ${date}, but NO orders were found on that date in their account.`
+      : "Customer has no orders in their account.";
+    return { formattedOrders: [], orderContext: notFoundContext, orderPrefix: "" };
+  }
+
+  const first = ordRes.orders[0];
+  return {
+    formattedOrders: ordRes.orders,
+    orderContext: formatOrdersForPrompt(ordRes.orders),
+    orderPrefix: `**Order \`#${first.shortId}\` (${first.orderStatus.toUpperCase()}):**\n\n`,
+  };
 }
 
 /**

@@ -241,7 +241,7 @@ export async function searchProducts(query, options = {}) {
 export async function getUserOrders(userId, options = {}) {
   if (!userId) return { success: false, message: "Authentication required", orders: [] };
 
-  const { limit = 3, orderId = null } = options;
+  const { limit = 3, orderId = null, date = null } = options;
 
   try {
     let query = { user: userId };
@@ -267,26 +267,47 @@ export async function getUserOrders(userId, options = {}) {
       }
     }
 
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(String(date).trim())) {
+      const cleanDate = String(date).trim();
+      const start = new Date(`${cleanDate}T00:00:00.000+05:30`);
+      const end = new Date(`${cleanDate}T23:59:59.999+05:30`);
+      query.createdAt = { $gte: start, $lte: end };
+    }
+
     const orders = await Order.find(query)
       .sort({ createdAt: -1 })
       .limit(limit)
       .lean();
 
+    const returnWindowDays = Number(process.env.RETURN_WINDOW_DAYS || 30);
+
     const formattedOrders = orders.map((o) => {
+      const createdAtMs = new Date(o.createdAt).getTime();
       const orderDate = new Date(o.createdAt).toLocaleDateString("en-IN", {
         day: "numeric",
         month: "short",
         year: "numeric",
+        timeZone: "Asia/Kolkata",
       });
+      const orderDateISO = new Date(o.createdAt).toLocaleDateString("en-CA", {
+        timeZone: "Asia/Kolkata",
+      });
+      const daysSinceOrder = Math.max(0, Math.floor((Date.now() - createdAtMs) / (24 * 60 * 60 * 1000)));
 
       // Estimated delivery date: 4 days after order creation
       const estDeliveryDate = new Date(
-        new Date(o.createdAt).getTime() + 4 * 24 * 60 * 60 * 1000
+        createdAtMs + 4 * 24 * 60 * 60 * 1000
       ).toLocaleDateString("en-IN", {
         day: "numeric",
         month: "short",
         year: "numeric",
       });
+
+      const deliveredRef = o.deliveredAt || (o.orderStatus === "delivered" ? o.updatedAt : null);
+      const deliveredDateISO = deliveredRef ? new Date(deliveredRef).toISOString().split("T")[0] : null;
+      const daysSinceDelivery = deliveredRef
+        ? Math.max(0, Math.floor((Date.now() - new Date(deliveredRef).getTime()) / (24 * 60 * 60 * 1000)))
+        : null;
 
       const items = (o.orderItems || []).map((item) => ({
         name: item.name,
@@ -307,10 +328,16 @@ export async function getUserOrders(userId, options = {}) {
         .filter(Boolean)
         .join(", ");
 
+      const referenceDays = daysSinceDelivery ?? daysSinceOrder;
+
       return {
         id: o._id,
         shortId: String(o._id).slice(-8).toUpperCase(),
         orderDate,
+        orderDateISO,
+        daysSinceOrder,
+        deliveredDateISO,
+        daysSinceDelivery,
         estDeliveryDate,
         orderStatus: o.orderStatus || "processing",
         paymentStatus: o.paymentStatus || "pending",
@@ -324,7 +351,7 @@ export async function getUserOrders(userId, options = {}) {
         recipientMobile: shipping.mobile || "",
         isReturnEligible:
           o.orderStatus === "delivered" &&
-          Date.now() - new Date(o.createdAt).getTime() <= 7 * 24 * 60 * 60 * 1000,
+          referenceDays <= returnWindowDays,
       };
     });
 
