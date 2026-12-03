@@ -13,6 +13,9 @@ import {
   FiX,
   FiChevronLeft,
   FiChevronRight,
+  FiZap,
+  FiThumbsUp,
+  FiThumbsDown,
 } from "react-icons/fi";
 import toast from "react-hot-toast";
 import api, { isTokenExpired } from "../../api/axios";
@@ -69,6 +72,10 @@ const ProductReviews = ({ productId, product, onRatingUpdate }) => {
 
   // Photo lightbox state
   const [lightbox, setLightbox] = useState({ images: [], index: 0 });
+
+  // AI Review Summary state (Pros & Cons)
+  const [aiSummary, setAiSummary] = useState(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
 
   // Load current user from localStorage & listen for auth changes
   const loadUser = useCallback(() => {
@@ -141,6 +148,32 @@ const ProductReviews = ({ productId, product, onRatingUpdate }) => {
   useEffect(() => {
     fetchReviews();
   }, [fetchReviews]);
+
+  const fetchReviewSummary = useCallback(async () => {
+    if (!productId) return;
+    try {
+      setSummaryLoading(true);
+      const res = await api.get(`/reviews/product/${productId}/summary`);
+      if (res.data?.available) {
+        setAiSummary(res.data);
+      } else {
+        setAiSummary(null);
+      }
+    } catch (err) {
+      console.warn("AI review summary unavailable:", err.message);
+      setAiSummary(null);
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, [productId]);
+
+  useEffect(() => {
+    if (reviews.length > 0) {
+      fetchReviewSummary();
+    } else {
+      setAiSummary(null);
+    }
+  }, [reviews.length, fetchReviewSummary]);
 
   // Check if current user owns a given review
   const currentUserId = currentUser?._id || currentUser?.id;
@@ -335,6 +368,69 @@ const ProductReviews = ({ productId, product, onRatingUpdate }) => {
               </ul>
             </div>
           </div>
+
+          {/* AI-POWERED REVIEW SUMMARY (PROS & CONS) */}
+          {reviews.length > 0 && (summaryLoading || aiSummary) && (
+            <div className="pdp-ai-summary-card">
+              <div className="pdp-ai-summary-header">
+                <div className="pdp-ai-summary-title">
+                  <FiZap className="pdp-ai-spark-icon" />
+                  <span>AI Review Summary</span>
+                  <span className="pdp-ai-badge">
+                    {aiSummary?.source === "ai" ? "AI Insights" : "Review Insights"}
+                  </span>
+                </div>
+                {aiSummary?.reviewCount > 0 && (
+                  <span className="pdp-ai-meta">
+                    Based on {aiSummary.reviewCount} customer{" "}
+                    {aiSummary.reviewCount === 1 ? "review" : "reviews"}
+                  </span>
+                )}
+              </div>
+
+              {summaryLoading && !aiSummary ? (
+                <p className="pdp-ai-loading">
+                  Generating key Pros &amp; Cons from customer reviews...
+                </p>
+              ) : (
+                aiSummary && (
+                  <>
+                    {aiSummary.summary && (
+                      <p className="pdp-ai-overview">{aiSummary.summary}</p>
+                    )}
+
+                    <div className="pdp-ai-pros-cons-grid">
+                      {aiSummary.pros?.length > 0 && (
+                        <div className="pdp-ai-col pros">
+                          <h5 className="pdp-ai-col-title">
+                            <FiThumbsUp /> Pros
+                          </h5>
+                          <ul>
+                            {aiSummary.pros.map((pro, idx) => (
+                              <li key={idx}>{pro}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {aiSummary.cons?.length > 0 && (
+                        <div className="pdp-ai-col cons">
+                          <h5 className="pdp-ai-col-title">
+                            <FiThumbsDown /> Cons
+                          </h5>
+                          <ul>
+                            {aiSummary.cons.map((con, idx) => (
+                              <li key={idx}>{con}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )
+              )}
+            </div>
+          )}
 
           {/* FILTER PILLS */}
           {reviews.length > 0 && (

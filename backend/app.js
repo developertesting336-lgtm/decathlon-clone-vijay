@@ -33,6 +33,7 @@ import policyRoutes from "./routes/policyRoutes.js";
 import emailRoutes from "./routes/emailRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
 import reviewRoutes from "./routes/reviewRoutes.js";
+import productQuestionRoutes from "./routes/productQuestionRoutes.js";
 import sizeGuideRoutes from "./routes/sizeGuideRoutes.js";
 import stockNotificationRoutes from "./routes/stockNotificationRoutes.js";
 import couponRoutes from "./routes/couponRoutes.js";
@@ -223,6 +224,9 @@ app.use("/api/notifications", notificationRoutes);
 
 app.use("/api/reviews", reviewRoutes);
 app.use("/reviews", reviewRoutes);
+
+app.use("/api/product-questions", productQuestionRoutes);
+app.use("/product-questions", productQuestionRoutes);
 
 app.use("/api/size-guides", sizeGuideRoutes);
 app.use("/size-guides", sizeGuideRoutes);

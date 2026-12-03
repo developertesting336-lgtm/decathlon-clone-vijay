@@ -1190,3 +1190,114 @@
     right: 8px;
   }
 }
+
+/* =========================================================
+   AI REVIEW SUMMARY (PROS & CONS)
+========================================================= */
+.pdp-ai-summary-card {
+  margin: 20px 0;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f0f9ff 0%, #f8fafc 100%);
+  border: 1px solid #bae6fd;
+}
+
+.pdp-ai-summary-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.pdp-ai-summary-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.pdp-ai-spark-icon {
+  color: #0082c3;
+}
+
+.pdp-ai-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #0082c3;
+  color: #ffffff;
+}
+
+.pdp-ai-meta {
+  font-size: 0.82rem;
+  color: #64748b;
+}
+
+.pdp-ai-loading {
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  color: #475569;
+  font-style: italic;
+}
+
+.pdp-ai-overview {
+  margin: 0 0 14px;
+  font-size: 0.94rem;
+  line-height: 1.5;
+  color: #1e293b;
+}
+
+.pdp-ai-pros-cons-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.pdp-ai-col {
+  background: #ffffff;
+  border-radius: 10px;
+  padding: 12px 14px;
+  border: 1px solid #e2e8f0;
+}
+
+.pdp-ai-col.pros {
+  border-left: 4px solid #16a34a;
+}
+
+.pdp-ai-col.cons {
+  border-left: 4px solid #dc2626;
+}
+
+.pdp-ai-col-title {
+  margin: 0 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.pdp-ai-col.pros .pdp-ai-col-title {
+  color: #15803d;
+}
+
+.pdp-ai-col.cons .pdp-ai-col-title {
+  color: #b91c1c;
+}
+
+.pdp-ai-col ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.88rem;
+  color: #334155;
+}

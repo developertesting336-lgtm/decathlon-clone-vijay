@@ -17,6 +17,7 @@ import {
   updateOrderExchangeStatus,
   getOrderTracking,
   updateOrderTracking,
+  downloadOrderInvoice,
 } from "../controllers/orderController.js";
 
 import authMiddleware from "../middleware/authMiddleware.js";
@@ -93,6 +94,9 @@ router.put(
   requirePermission("orders", "updateStatus"),
   updateOrderTracking,
 );
+
+/* USER / ADMIN - DOWNLOAD ORDER INVOICE PDF */
+router.get("/:id/invoice", authMiddleware, downloadOrderInvoice);
 
 /* USER - SINGLE ORDER */
 router.get("/:id", authMiddleware, getOrderById);

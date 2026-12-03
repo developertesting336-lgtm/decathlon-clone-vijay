@@ -11,6 +11,7 @@ import {
   replyToReview,
   deleteReview,
   getAllReviews,
+  getProductReviewSummary,
 } from "../controllers/reviewController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 import { requirePermission } from "../middleware/adminMiddleware.js";
@@ -47,6 +48,9 @@ router.get("/eligibility/:productId", authMiddleware, getReviewEligibility);
 
 // Create review (requires logged in user, supports up to 5 photos)
 router.post("/", authMiddleware, uploadReviewImages, createReview);
+
+// Get AI review summary (Pros & Cons) for a product
+router.get("/product/:productId/summary", getProductReviewSummary);
 
 // Get reviews for a product
 router.get("/product/:productId", getReviewsByProduct);

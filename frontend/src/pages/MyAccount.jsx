@@ -19,6 +19,7 @@ import {
   FiHelpCircle,
   FiMenu,
   FiAward,
+  FiDownload,
 } from "react-icons/fi";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
@@ -28,6 +29,7 @@ import socket from "../socket/socket";
 import Navbar from "../components/Navbar";
 import AddressDrawer from "../components/AddressDrawer";
 import LoadingSpinner from "../components/common/LoadingSpinner";
+import { downloadOrderInvoice } from "../utils/downloadInvoice";
 import "../styles/MyAccount.css";
 
 const getAuthConfig = () => {
@@ -112,6 +114,21 @@ const MyAccount = () => {
   const [filterPeriod, setFilterPeriod] = useState("all");
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
   const [cancellingId, setCancellingId] = useState("");
+  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState(null);
+
+  const handleDownloadInvoice = async (e, orderId) => {
+    e.stopPropagation();
+    try {
+      setDownloadingInvoiceId(orderId);
+      await downloadOrderInvoice(orderId);
+      toast.success("Invoice downloaded");
+    } catch (err) {
+      console.error("Download invoice error:", err);
+      toast.error(err.response?.data?.message || "Failed to download invoice");
+    } finally {
+      setDownloadingInvoiceId(null);
+    }
+  };
 
   // Cancel Modal State
   const [cancelModalOrder, setCancelModalOrder] = useState(null);
@@ -1705,6 +1722,19 @@ const MyAccount = () => {
                               title="Track Delivery Status"
                             >
                               <FiTruck /> Track Order
+                            </button>
+
+                            <button
+                              type="button"
+                              className="btn-order-action btn-view-details"
+                              disabled={downloadingInvoiceId === order._id}
+                              onClick={(e) => handleDownloadInvoice(e, order._id)}
+                              title="Download PDF Invoice"
+                            >
+                              <FiDownload />{" "}
+                              {downloadingInvoiceId === order._id
+                                ? "Downloading..."
+                                : "Download Invoice"}
                             </button>
 
                             {order.paymentStatus === "pending" &&

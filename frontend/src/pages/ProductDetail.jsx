@@ -30,6 +30,7 @@ import LoadingSpinner from "../components/common/LoadingSpinner";
 import ProductReviews, {
   StarRating,
 } from "../components/ProductReviews/ProductReviews";
+import ProductQA from "../components/ProductQA/ProductQA";
 import SizeGuide from "../components/SizeGuide/SizeGuide";
 import RelatedProducts from "../components/RelatedProducts/RelatedProducts";
 import NotifyMe from "../components/NotifyMe/NotifyMe";
@@ -1367,6 +1368,11 @@ const ProductDetail = () => {
           product={product}
           onRatingUpdate={handleRatingUpdate}
         />
+
+        {/* =====================================================
+            PRODUCT Q&A (Verified Buyer & Staff Answers)
+        ===================================================== */}
+        <ProductQA productId={id} />
 
         {/* =====================================================
             BOTTOM PERKS STRIP (PDF Page 10)

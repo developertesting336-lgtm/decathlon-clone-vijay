@@ -19,6 +19,7 @@ import {
   MdFlashOn,
   MdHelpCenter,
   MdRateReview,
+  MdQuestionAnswer,
   MdStraighten,
   MdNotificationsActive,
   MdAdminPanelSettings,
@@ -129,6 +130,7 @@ const AdminLayout = ({ children }) => {
   const isProductsActive = location.pathname.startsWith("/products");
   const isCategoriesActive = location.pathname.startsWith("/categories");
   const isReviewsActive = location.pathname.startsWith("/reviews");
+  const isProductQuestionsActive = location.pathname.startsWith("/product-questions");
   const isSizeGuidesActive = location.pathname.startsWith("/size-guides");
   const isStockAlertsActive = location.pathname.startsWith("/stock-alerts");
   const isOrdersActive = location.pathname.startsWith("/orders");
@@ -338,6 +340,18 @@ const AdminLayout = ({ children }) => {
             >
               <MdRateReview />
               {sidebarOpen && <span>Reviews</span>}
+            </button>
+          )}
+
+          {canReviews && (
+            <button
+              type="button"
+              className={isProductQuestionsActive ? "active" : ""}
+              onClick={() => handleNav("/product-questions")}
+              title="Product Q&A Management"
+            >
+              <MdQuestionAnswer />
+              {sidebarOpen && <span>Product Q&amp;A</span>}
             </button>
           )}
 

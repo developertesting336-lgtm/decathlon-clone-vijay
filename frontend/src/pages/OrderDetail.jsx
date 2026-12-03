@@ -10,6 +10,7 @@ import {
   FiMapPin,
   FiPhone,
   FiHelpCircle,
+  FiDownload,
   FiPrinter,
   FiAlertCircle,
   FiX,
@@ -20,6 +21,7 @@ import toast from "react-hot-toast";
 import api, { isTokenExpired } from "../api/axios";
 import socket from "../socket/socket";
 import LoadingSpinner from "../components/common/LoadingSpinner";
+import { downloadOrderInvoice } from "../utils/downloadInvoice";
 import ReviewFormModal, {
   resolveReviewImageUrl,
 } from "../components/ProductReviews/ReviewFormModal";
@@ -117,6 +119,7 @@ const OrderDetail = () => {
   const [cancelReason, setCancelReason] = useState("");
   const [cancelDetails, setCancelDetails] = useState("");
   const [cancelling, setCancelling] = useState(false);
+  const [downloadingInvoice, setDownloadingInvoice] = useState(false);
 
   // Fetch Order
   const fetchOrderDetails = useCallback(async () => {
@@ -434,9 +437,32 @@ const OrderDetail = () => {
               <button
                 type="button"
                 className="order-detail-secondary-btn"
+                disabled={downloadingInvoice}
+                onClick={async () => {
+                  try {
+                    setDownloadingInvoice(true);
+                    await downloadOrderInvoice(order._id);
+                    toast.success("Invoice downloaded");
+                  } catch (err) {
+                    console.error("Download invoice error:", err);
+                    toast.error(
+                      err.response?.data?.message || "Failed to download invoice"
+                    );
+                  } finally {
+                    setDownloadingInvoice(false);
+                  }
+                }}
+              >
+                <FiDownload />{" "}
+                {downloadingInvoice ? "Downloading..." : "Download Invoice"}
+              </button>
+
+              <button
+                type="button"
+                className="order-detail-secondary-btn"
                 onClick={() => window.print()}
               >
-                <FiPrinter /> Download / Print Invoice
+                <FiPrinter /> Print Order
               </button>
 
               <button

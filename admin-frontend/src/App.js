@@ -29,6 +29,7 @@ import AiKnowledgeManager from "./pages/AiKnowledgeManager";
 import AdminProfile from "./pages/AdminProfile";
 import NotificationInbox from "./pages/NotificationInbox";
 import Reviews from "./pages/Reviews";
+import ProductQuestions from "./pages/ProductQuestions";
 import SizeGuides from "./pages/SizeGuides";
 import StockAlerts from "./pages/StockAlerts";
 import RolesPermissions from "./pages/RolesPermissions";
@@ -484,6 +485,16 @@ function App() {
             <AdminProtectedRoute module="reviews" action="view">
               <AdminLayout>
                 <Reviews />
+              </AdminLayout>
+            </AdminProtectedRoute>
+          }
+        />
+        <Route
+          path="/product-questions"
+          element={
+            <AdminProtectedRoute module="reviews" action="view">
+              <AdminLayout>
+                <ProductQuestions />
               </AdminLayout>
             </AdminProtectedRoute>
           }

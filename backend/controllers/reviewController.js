@@ -5,6 +5,7 @@ import Order from "../models/Order.js";
 import User from "../models/User.js";
 import { getMultipleImageUrls } from "../utils/uploadToCloudinary.js";
 import { invalidateNamespaces } from "../utils/cache.js";
+import { generateReviewSummary } from "../services/reviewSummaryService.js";
 
 const MAX_REVIEW_IMAGES = 5;
 
@@ -89,7 +90,7 @@ export const updateProductRatingSummary = async (productId) => {
     review: averageRating, // Sync legacy review field for full backward compatibility
   });
 
-  await invalidateNamespaces("products");
+  await invalidateNamespaces("products", "reviews");
 
   return { averageRating, reviewCount };
 };
@@ -945,6 +946,34 @@ export const getAllReviews = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: error.message || "Failed to fetch reviews",
+    });
+  }
+};
+
+/**
+ * GET AI REVIEW SUMMARY (PROS & CONS)
+ * GET /reviews/product/:productId/summary or /api/reviews/product/:productId/summary
+ */
+export const getProductReviewSummary = async (req, res) => {
+  try {
+    const { productId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
+    }
+
+    const summaryData = await generateReviewSummary(productId);
+    return res.status(200).json({
+      success: true,
+      ...summaryData,
+    });
+  } catch (error) {
+    console.error("Get Product Review Summary Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Failed to generate review summary",
     });
   }
 };

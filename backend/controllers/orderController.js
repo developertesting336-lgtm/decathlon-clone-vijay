@@ -24,6 +24,8 @@ import {
   sendAdminNotification,
   checkAndNotifyLowStock,
 } from "../services/notificationService.js";
+import { generateInvoicePdf } from "../utils/invoiceGenerator.js";
+import { isRequestAdmin } from "../middleware/authMiddleware.js";
 
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
@@ -2781,6 +2783,55 @@ const updateOrderTracking = async (req, res) => {
   }
 };
 
+const downloadOrderInvoice = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (
+      !id ||
+      id === "null" ||
+      id === "undefined" ||
+      !mongoose.Types.ObjectId.isValid(id)
+    ) {
+      return res.status(404).json({
+        message: "Order not found",
+      });
+    }
+
+    const order = await Order.findById(id).populate("user", "name email");
+    if (!order) {
+      return res.status(404).json({
+        message: "Order not found",
+      });
+    }
+
+    const userId = req.user?.id || req.user?._id;
+    const ownerId = order.user?._id || order.user;
+    const isOwner = Boolean(userId && ownerId && String(ownerId) === String(userId));
+
+    if (!isOwner && !isRequestAdmin(req)) {
+      return res.status(403).json({
+        message: "Not authorized to download this invoice",
+      });
+    }
+
+    const pdfBuffer = await generateInvoicePdf(order);
+    const shortOrderId = String(order._id).slice(-8).toUpperCase();
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="invoice-${shortOrderId}.pdf"`,
+    );
+    res.setHeader("Content-Length", pdfBuffer.length);
+    return res.status(200).send(pdfBuffer);
+  } catch (error) {
+    console.error("Download Order Invoice Error:", error);
+    return res.status(500).json({
+      message: error.message || "Failed to generate invoice",
+    });
+  }
+};
+
 export {
   createOrder,
   confirmCODOrder,
@@ -2798,4 +2849,5 @@ export {
   updateOrderExchangeStatus,
   getOrderTracking,
   updateOrderTracking,
+  downloadOrderInvoice,
 };
