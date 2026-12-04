@@ -16,6 +16,7 @@ import {
   MdStorefront,
   MdNotifications,
   MdLocalOffer,
+  MdCardGiftcard,
   MdFlashOn,
   MdHelpCenter,
   MdRateReview,
@@ -135,6 +136,7 @@ const AdminLayout = ({ children }) => {
   const isStockAlertsActive = location.pathname.startsWith("/stock-alerts");
   const isOrdersActive = location.pathname.startsWith("/orders");
   const isCouponsActive = location.pathname.startsWith("/coupons");
+  const isGiftCardsActive = location.pathname.startsWith("/gift-cards");
   const isOffersActive = location.pathname.startsWith("/offers");
   const isUsersActive = location.pathname.startsWith("/users");
   const isRolesActive = location.pathname.startsWith("/roles");
@@ -393,6 +395,18 @@ const AdminLayout = ({ children }) => {
             >
               <MdLocalOffer />
               {sidebarOpen && <span>Coupons</span>}
+            </button>
+          )}
+
+          {canCoupons && (
+            <button
+              type="button"
+              className={isGiftCardsActive ? "active" : ""}
+              onClick={() => handleNav("/gift-cards")}
+              title="Digital Gift Cards"
+            >
+              <MdCardGiftcard />
+              {sidebarOpen && <span>Gift Cards</span>}
             </button>
           )}
 

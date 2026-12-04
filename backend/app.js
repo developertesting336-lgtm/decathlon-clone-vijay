@@ -37,6 +37,7 @@ import productQuestionRoutes from "./routes/productQuestionRoutes.js";
 import sizeGuideRoutes from "./routes/sizeGuideRoutes.js";
 import stockNotificationRoutes from "./routes/stockNotificationRoutes.js";
 import couponRoutes from "./routes/couponRoutes.js";
+import giftCardRoutes from "./routes/giftCardRoutes.js";
 import supportRoutes from "./routes/supportRoutes.js";
 import supportTicketRoutes from "./routes/supportTicketRoutes.js";
 import offerRoutes from "./routes/offerRoutes.js";
@@ -236,6 +237,9 @@ app.use("/stock-notifications", stockNotificationRoutes);
 
 app.use("/api/coupons", couponRoutes);
 app.use("/coupons", couponRoutes);
+
+app.use("/api/gift-cards", giftCardRoutes);
+app.use("/gift-cards", giftCardRoutes);
 
 app.use("/api/support", supportRoutes);
 app.use("/support", supportRoutes);

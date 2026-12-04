@@ -19,6 +19,7 @@ import MyAccount from "./pages/MyAccount";
 import OrderDetail from "./pages/OrderDetail";
 import AccountOverview from "./pages/AccountOverview";
 import Wishlist from "./pages/Wishlist";
+import GiftCards from "./pages/GiftCards";
 import ProductDetail from "./pages/ProductDetail";
 import InfoPage from "./pages/InfoPage";
 import Support from "./pages/Support/Support";
@@ -130,6 +131,8 @@ function App() {
             <Route path="/cart" element={<Cart />} />
 
             <Route path="/wishlist" element={<Wishlist />} />
+
+            <Route path="/gift-cards" element={<GiftCards />} />
 
             <Route path="/checkout/cart/delivery" element={<Delivery />} />
 

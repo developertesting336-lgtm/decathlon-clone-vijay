@@ -117,12 +117,12 @@ const AccountOverview = () => {
       onClick: () => navigate("/profile?tab=decathlon-card"),
     },
     {
-      title: "Wallet & Gift Cards",
-      description: "Decathlon cash balance, instant refunds & gift vouchers",
+      title: "Digital Gift Cards",
+      description: "Buy, send & check balance of Decathlon digital gift cards",
       icon: <FiCreditCard />,
       colorClass: "theme-cyan",
-      badge: "₹0",
-      onClick: () => toast("Decathlon Wallet & Gift cards are coming soon!", { icon: "🎁" }),
+      badge: "Gift",
+      onClick: () => navigate("/gift-cards"),
     },
   ];
 

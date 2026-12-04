@@ -41,6 +41,10 @@ export const issueOtp = async ({ type, email, phone, purpose = "Login" }) => {
     expiresAt,
   });
 
+  if (process.env.NODE_ENV !== "production") {
+    console.log(`[DEV OTP] ${purpose} (${type}: ${email || phone}): ${otp}`);
+  }
+
   if (type === "email" && email) {
     await sendEmail({
       to: email,

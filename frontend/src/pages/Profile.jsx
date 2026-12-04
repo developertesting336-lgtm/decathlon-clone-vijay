@@ -515,16 +515,16 @@ const Profile = () => {
                 </div>
                 <FiExternalLink className="menu-external-icon" />
               </Link>
-              <div
-                className="menu-item"
-                onClick={() => toast("Gift cards coming soon!", { icon: "🎁" })}
+              <Link
+                to="/gift-cards"
+                className="menu-item menu-link-external"
               >
                 <div className="menu-item-left">
                   <FiGift className="menu-icon" />
                   <span>Gift Cards</span>
                 </div>
                 <FiExternalLink className="menu-external-icon" />
-              </div>
+              </Link>
             </div>
 
             {/* LOYALTY */}

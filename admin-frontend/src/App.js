@@ -18,6 +18,7 @@ import EditCategory from "./components/category/EditCategory";
 
 import Orders from "./pages/Orders";
 import Coupons from "./pages/Coupons";
+import GiftCards from "./pages/GiftCards";
 import Offers from "./pages/Offers";
 import AddCoupon from "./components/coupon/AddCoupon";
 import EditCoupon from "./components/coupon/EditCoupon";
@@ -182,6 +183,16 @@ function App() {
             <AdminProtectedRoute module="coupons" action="view">
               <AdminLayout>
                 <Coupons />
+              </AdminLayout>
+            </AdminProtectedRoute>
+          }
+        />
+        <Route
+          path="/gift-cards"
+          element={
+            <AdminProtectedRoute module="coupons" action="view">
+              <AdminLayout>
+                <GiftCards />
               </AdminLayout>
             </AdminProtectedRoute>
           }
