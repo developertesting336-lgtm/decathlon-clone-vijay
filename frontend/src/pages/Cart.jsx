@@ -14,7 +14,6 @@ import {
   FiTrash2,
   FiHeart,
   FiTag,
-  FiAward,
   FiChevronRight,
   FiChevronDown,
   FiPlus,
@@ -49,7 +48,6 @@ const Cart = () => {
   const [loading, setLoading] = useState(true);
   const [updatingProduct, setUpdatingProduct] = useState("");
   const [removingProduct, setRemovingProduct] = useState("");
-  const rewardEnabled = false;
   const [selectedCartItem, setSelectedCartItem] = useState(null);
   const [selectedSize, setSelectedSize] = useState("");
   const [updatingSize, setUpdatingSize] = useState(false);
@@ -830,32 +828,6 @@ const Cart = () => {
                   <FiChevronRight className="side-card-chevron" />
                 </button>
               )}
-
-              <div className="cart-rewards-card">
-                <div className="cart-rewards-top">
-                  <div className="cart-side-icon">
-                    <FiAward />
-                  </div>
-                  <div className="cart-rewards-info">
-                    <div className="rewards-title-row">
-                      <strong>Sporty Rewards</strong>
-                      <span className="rewards-pts-badge">0 pts</span>
-                    </div>
-                    <span className="rewards-bal">Available Balance: ₹0</span>
-                  </div>
-                  <button
-                    type="button"
-                    className={`reward-toggle ${rewardEnabled ? "active" : ""}`}
-                    disabled={true}
-                    onClick={() => {
-                      toast("You currently have 0 Sporty Reward points", { icon: "ℹ️" });
-                    }}
-                    title="Sporty Rewards (0 available)"
-                  >
-                    <span className="reward-toggle-thumb"></span>
-                  </button>
-                </div>
-              </div>
 
               <div className="cart-summary">
                 <div className="cart-summary-header">

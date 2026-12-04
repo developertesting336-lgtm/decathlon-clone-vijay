@@ -138,7 +138,7 @@ const orderSchema = new mongoose.Schema(
 
     paymentMethod: {
       type: String,
-      enum: ["COD", "CARD", "UPI", "NETBANKING", "PAYLATER"],
+      enum: ["COD", "CARD", "UPI", "NETBANKING", "PAYLATER", "GIFTCARD", "WALLET"],
       default: "COD",
     },
 
@@ -211,6 +211,29 @@ const orderSchema = new mongoose.Schema(
     },
 
     couponDiscount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    giftCardCode: {
+      type: String,
+      default: "",
+    },
+
+    giftCardDiscount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    giftCardId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "GiftCard",
+      default: null,
+    },
+
+    walletAmountUsed: {
       type: Number,
       default: 0,
       min: 0,

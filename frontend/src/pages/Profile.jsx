@@ -31,7 +31,9 @@ import {
   FiPhone,
   FiMail,
   FiEdit2,
+  FiArrowLeft,
 } from "react-icons/fi";
+import Barcode from "react-barcode";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import api from "../api/axios";
@@ -57,58 +59,6 @@ const formatCardNumber = (cardNum) => {
     return `${clean[0]} ${clean.slice(1, 7)} ${clean.slice(7)}`;
   }
   return clean.replace(/(\d{4})/g, "$1 ").trim();
-};
-
-const BarcodeSVG = ({ value }) => {
-  const cleanDigits = (value || "2094724479967").toString().replace(/\D/g, "");
-
-  const DIGIT_BARS = [
-    [3, 2, 1, 1], // 0
-    [2, 2, 2, 1], // 1
-    [2, 1, 2, 2], // 2
-    [1, 4, 1, 1], // 3
-    [1, 1, 3, 2], // 4
-    [1, 2, 3, 1], // 5
-    [1, 1, 1, 4], // 6
-    [1, 3, 1, 2], // 7
-    [1, 2, 1, 3], // 8
-    [3, 1, 1, 2], // 9
-  ];
-
-  const allBars = [2, 1, 2];
-
-  for (let i = 0; i < cleanDigits.length; i++) {
-    const d = parseInt(cleanDigits[i], 10) || 0;
-    allBars.push(...DIGIT_BARS[d]);
-    if (i === 6) {
-      allBars.push(1, 2, 1, 2, 1);
-    }
-  }
-
-  allBars.push(2, 1, 2);
-
-  let currentX = 14;
-  return (
-    <svg viewBox="0 0 310 65" className="barcode-svg" preserveAspectRatio="none">
-      {allBars.map((width, idx) => {
-        const x = currentX;
-        currentX += width + 1.2;
-        if (idx % 2 === 0) {
-          return (
-            <rect
-              key={idx}
-              x={x}
-              y="0"
-              width={width * 1.3}
-              height="65"
-              fill="#111"
-            />
-          );
-        }
-        return null;
-      })}
-    </svg>
-  );
 };
 
 const Profile = () => {
@@ -140,7 +90,10 @@ const Profile = () => {
 
   const isPersonalizationSubTab = personalizationTabs.some((t) => t.key === currentTab);
   const isPrivacySubTab = privacyTabs.some((t) => t.key === currentTab);
-  const isSubSectionTab = isPersonalizationSubTab || isPrivacySubTab;
+  const isRewardsSubTab =
+    currentTab === "rewards-shop" || currentTab === "points-history";
+  const isSubSectionTab =
+    isPersonalizationSubTab || isPrivacySubTab || isRewardsSubTab;
 
   const [personalizationOpen, setPersonalizationOpen] = useState(isPersonalizationSubTab);
   const [privacyOpen, setPrivacyOpen] = useState(isPrivacySubTab);
@@ -487,13 +440,15 @@ const Profile = () => {
             <div className="profile-points-pill">
               <div className="profile-points-info">
                 <FiAward className="profile-points-icon" />
-                <span className="profile-points-value">{user.points || 0}</span>
+                <span className="profile-points-value">
+                  {user.loyaltyPoints ?? user.points ?? 0}
+                </span>
                 <span className="profile-points-label">Points</span>
               </div>
               <button
                 type="button"
                 className="redeem-btn"
-                onClick={() => setSearchParams({ tab: "decathlon-card" })}
+                onClick={() => setSearchParams({ tab: "rewards-shop" })}
               >
                 Redeem
               </button>
@@ -540,8 +495,8 @@ const Profile = () => {
                 </div>
               </div>
               <div
-                className="menu-link"
-                onClick={() => setSearchParams({ tab: "decathlon-card" })}
+                className={`menu-link ${currentTab === "rewards-shop" ? "active-link" : ""}`}
+                onClick={() => setSearchParams({ tab: "rewards-shop" })}
               >
                 <div className="menu-item-left">
                   <FiShoppingBag className="menu-icon" />
@@ -576,8 +531,8 @@ const Profile = () => {
                 </div>
               </div>
               <div
-                className="menu-link"
-                onClick={() => setSearchParams({ tab: "decathlon-card" })}
+                className={`menu-link ${currentTab === "points-history" ? "active-link" : ""}`}
+                onClick={() => setSearchParams({ tab: "points-history" })}
               >
                 <div className="menu-item-left">
                   <FiClock className="menu-icon" />
@@ -710,6 +665,14 @@ const Profile = () => {
               userEmail={user.email}
               onBack={() => setSearchParams({})}
               onLogout={handleLogout}
+              onLoyaltyUpdated={({ walletBalance, loyaltyPoints, loyaltyTier }) => {
+                setUser((prev) => ({
+                  ...prev,
+                  walletBalance,
+                  loyaltyPoints,
+                  loyaltyTier,
+                }));
+              }}
             />
           ) : isNotificationPrefs ? (
             /* ==================================================
@@ -888,20 +851,20 @@ const Profile = () => {
                MY DECATHLON CARD VIEW (MATCHING DECATHLON OFFICIAL)
             ================================================== */
             <div className="decathlon-card-view-container">
-              {/* BACK TO PERSONAL INFORMATION BREADCRUMB */}
+              {/* BACK TO PERSONAL INFORMATION LINK */}
               <button
                 type="button"
                 className="back-to-profile-btn"
                 onClick={() => setSearchParams({ tab: "personal-information" })}
               >
-                <FiChevronLeft /> Personal information
+                <FiArrowLeft /> Back to Personal information
               </button>
 
               <h1 className="personal-info-title">My Decathlon card</h1>
               <p className="decathlon-card-desc">
-                Your card number is an information specific to your account.
-                It can be used to authenticate in store and used in your
-                communications with the customer service.
+                Your card number is specific to your account. It can be used to
+                authenticate in-store and in your communications with customer
+                service.
               </p>
 
               {/* DIGITAL CARD */}
@@ -911,7 +874,16 @@ const Profile = () => {
                 </div>
 
                 <div className="digital-card-barcode-box">
-                  <BarcodeSVG value={user.cardNumber} />
+                  <Barcode
+                    value={(user.cardNumber || "2094724479967").toString().replace(/\s+/g, "")}
+                    format="CODE128"
+                    width={2}
+                    height={68}
+                    displayValue={false}
+                    background="#ffffff"
+                    lineColor="#111827"
+                    margin={4}
+                  />
                   <div className="barcode-number">
                     {formatCardNumber(user.cardNumber)}
                   </div>
@@ -1260,7 +1232,9 @@ const Profile = () => {
                       </div>
                       <div className="stat-meta">
                         <span className="stat-label">Loyalty Points</span>
-                        <span className="stat-val">{user.points || 0} pts</span>
+                        <span className="stat-val">
+                          {user.loyaltyPoints ?? user.points ?? 0} pts
+                        </span>
                       </div>
                     </div>
 
@@ -1307,7 +1281,7 @@ const Profile = () => {
                     <div className="loyalty-progress-meta">
                       <span className="progress-label">Current Progress</span>
                       <span className="progress-value">
-                        <strong>{user.points || 0}</strong> / 200 pts
+                        <strong>{user.loyaltyPoints ?? user.points ?? 0}</strong> / 200 pts
                       </span>
                     </div>
                     <div className="loyalty-progress-track">
@@ -1316,13 +1290,16 @@ const Profile = () => {
                         style={{
                           width: `${Math.min(
                             100,
-                            Math.max(12, ((user.points || 0) / 200) * 100)
+                            Math.max(
+                              12,
+                              ((user.loyaltyPoints ?? user.points ?? 0) / 200) * 100
+                            )
                           )}%`,
                         }}
                       />
                     </div>
                     <span className="progress-note">
-                      Earn {Math.max(0, 200 - (user.points || 0))} more pts to unlock ₹100 discount voucher
+                      Earn {Math.max(0, 200 - (user.loyaltyPoints ?? user.points ?? 0))} more pts to unlock ₹100 discount voucher
                     </span>
                   </div>
 

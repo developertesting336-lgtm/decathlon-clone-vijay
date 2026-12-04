@@ -7,6 +7,11 @@ import {
   MdSearch,
   MdBlock,
   MdCheckCircle,
+  MdAccountBalanceWallet,
+  MdCalendarToday,
+  MdHistory,
+  MdClose,
+  MdMoreVert,
 } from "react-icons/md";
 import api from "../api/axios";
 
@@ -32,9 +37,34 @@ const GiftCards = () => {
   const [senderName, setSenderName] = useState("Decathlon Team");
   const [personalMessage, setPersonalMessage] = useState("");
   const [theme, setTheme] = useState("classic");
+  const [expiryDays, setExpiryDays] = useState(365);
   const [sendEmailNow, setSendEmailNow] = useState(true);
   const [creating, setCreating] = useState(false);
   const [lastCreatedPin, setLastCreatedPin] = useState(null);
+
+  // Balance adjustment modal
+  const [balanceModalCard, setBalanceModalCard] = useState(null);
+  const [adjustAction, setAdjustAction] = useState("credit");
+  const [adjustAmount, setAdjustAmount] = useState("");
+  const [adjustNote, setAdjustNote] = useState("");
+  const [adjusting, setAdjusting] = useState(false);
+
+  // Expiry update modal
+  const [expiryModalCard, setExpiryModalCard] = useState(null);
+  const [newExpiryDate, setNewExpiryDate] = useState("");
+  const [updatingExpiry, setUpdatingExpiry] = useState(false);
+
+  // Transactions modal
+  const [txModalCard, setTxModalCard] = useState(null);
+
+  // Kebab action menu
+  const [openMenuId, setOpenMenuId] = useState(null);
+
+  useEffect(() => {
+    const closeMenu = () => setOpenMenuId(null);
+    window.addEventListener("click", closeMenu);
+    return () => window.removeEventListener("click", closeMenu);
+  }, []);
 
   const fetchCards = useCallback(async () => {
     try {
@@ -71,6 +101,7 @@ const GiftCards = () => {
         senderName,
         personalMessage,
         theme,
+        expiryDays: Number(expiryDays) || 365,
         sendEmailNow,
       });
       setLastCreatedPin({
@@ -114,6 +145,50 @@ const GiftCards = () => {
     }
   };
 
+  const handleAdjustBalance = async (e) => {
+    e.preventDefault();
+    if (!balanceModalCard) return;
+    try {
+      setAdjusting(true);
+      const res = await api.post(
+        `/gift-cards/admin/${balanceModalCard._id}/adjust-balance`,
+        {
+          action: adjustAction,
+          amount: Number(adjustAmount),
+          note: adjustNote,
+        }
+      );
+      toast.success(res.data?.message || "Balance updated");
+      setBalanceModalCard(null);
+      setAdjustAmount("");
+      setAdjustNote("");
+      fetchCards();
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to adjust balance");
+    } finally {
+      setAdjusting(false);
+    }
+  };
+
+  const handleUpdateExpiry = async (e) => {
+    e.preventDefault();
+    if (!expiryModalCard || !newExpiryDate) return;
+    try {
+      setUpdatingExpiry(true);
+      await api.patch(`/gift-cards/admin/${expiryModalCard._id}/expiry`, {
+        expiresAt: newExpiryDate,
+      });
+      toast.success("Expiry date updated");
+      setExpiryModalCard(null);
+      setNewExpiryDate("");
+      fetchCards();
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to update expiry");
+    } finally {
+      setUpdatingExpiry(false);
+    }
+  };
+
   return (
     <div style={{ padding: "24px", maxWidth: "1200px", margin: "0 auto" }}>
       <div
@@ -151,16 +226,17 @@ const GiftCards = () => {
             display: "inline-flex",
             alignItems: "center",
             gap: "6px",
-            background: "#0082c3",
-            color: "#ffffff",
-            border: "none",
+            background: showCreateForm ? "#f1f5f9" : "#0082c3",
+            color: showCreateForm ? "#334155" : "#ffffff",
+            border: showCreateForm ? "1px solid #cbd5e1" : "none",
             padding: "10px 16px",
             borderRadius: "8px",
             fontWeight: 600,
             cursor: "pointer",
           }}
         >
-          <MdAdd /> {showCreateForm ? "Close Form" : "Create Gift Card"}
+          {showCreateForm ? <MdClose /> : <MdAdd />}{" "}
+          {showCreateForm ? "Close" : "Issue New Card"}
         </button>
       </div>
 
@@ -220,8 +296,8 @@ const GiftCards = () => {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-              gap: "12px",
+              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+              gap: "14px",
             }}
           >
             <div>
@@ -275,6 +351,17 @@ const GiftCards = () => {
                 type="text"
                 value={senderName}
                 onChange={(e) => setSenderName(e.target.value)}
+                style={inputStyle}
+              />
+            </div>
+            <div>
+              <label style={labelStyle}>Validity (Days)</label>
+              <input
+                type="number"
+                min={1}
+                max={3650}
+                value={expiryDays}
+                onChange={(e) => setExpiryDays(e.target.value)}
                 style={inputStyle}
               />
             </div>
@@ -396,6 +483,7 @@ const GiftCards = () => {
                 <th style={thStyle}>Code</th>
                 <th style={thStyle}>Recipient</th>
                 <th style={thStyle}>Balance</th>
+                <th style={thStyle}>Expiry</th>
                 <th style={thStyle}>Delivery</th>
                 <th style={thStyle}>Status</th>
                 <th style={thStyle}>Actions</th>
@@ -404,36 +492,78 @@ const GiftCards = () => {
             <tbody>
               {cards.map((c) => (
                 <tr key={c._id} style={{ borderTop: "1px solid #e2e8f0" }}>
-                  <td style={tdStyle}>
-                    <code style={{ color: "#0082c3", fontWeight: 700 }}>
+                  <td style={{ ...tdStyle, whiteSpace: "nowrap" }}>
+                    <code
+                      style={{
+                        color: "#0082c3",
+                        fontWeight: 700,
+                        fontSize: "0.84rem",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
                       {c.code}
                     </code>
                   </td>
                   <td style={tdStyle}>
-                    <div>{c.recipientName || "—"}</div>
-                    <small style={{ color: "#64748b" }}>
+                    <div style={{ fontWeight: 600, color: "#0f172a" }}>
+                      {c.recipientName || "—"}
+                    </div>
+                    <div style={{ fontSize: "0.76rem", color: "#64748b" }}>
                       {c.recipientEmail || "No email"}
-                    </small>
+                    </div>
                   </td>
-                  <td style={tdStyle}>
+                  <td style={{ ...tdStyle, whiteSpace: "nowrap" }}>
                     <strong>{formatPrice(c.balance)}</strong>
-                    <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
+                    <div style={{ fontSize: "0.76rem", color: "#64748b" }}>
                       of {formatPrice(c.initialBalance)}
                     </div>
                   </td>
-                  <td style={tdStyle}>{c.deliveryStatus}</td>
-                  <td style={tdStyle}>{c.status}</td>
+                  <td style={{ ...tdStyle, whiteSpace: "nowrap" }}>
+                    {c.expiresAt
+                      ? new Date(c.expiresAt).toLocaleDateString("en-IN", {
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                        })
+                      : "—"}
+                  </td>
                   <td style={tdStyle}>
-                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                      {c.status === "active" && c.recipientEmail && (
-                        <button
-                          type="button"
-                          onClick={() => handleResend(c._id)}
-                          style={btnStyle("#e0f2fe", "#0369a1")}
-                        >
-                          <MdSend /> Resend
-                        </button>
+                    <span
+                      style={pillBadgeStyle(
+                        c.deliveryStatus === "sent" ? "#e0f2fe" : "#f1f5f9",
+                        c.deliveryStatus === "sent" ? "#0369a1" : "#475569"
                       )}
+                    >
+                      {c.deliveryStatus}
+                    </span>
+                  </td>
+                  <td style={tdStyle}>
+                    <span
+                      style={pillBadgeStyle(
+                        c.status === "active"
+                          ? "#dcfce7"
+                          : c.status === "cancelled" || c.status === "expired"
+                          ? "#fee2e2"
+                          : "#f1f5f9",
+                        c.status === "active"
+                          ? "#15803d"
+                          : c.status === "cancelled" || c.status === "expired"
+                          ? "#b91c1c"
+                          : "#475569"
+                      )}
+                    >
+                      {c.status}
+                    </span>
+                  </td>
+                  <td style={{ ...tdStyle, whiteSpace: "nowrap" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        position: "relative",
+                      }}
+                    >
                       {c.status === "active" ? (
                         <button
                           type="button"
@@ -450,7 +580,93 @@ const GiftCards = () => {
                         >
                           <MdCheckCircle /> Activate
                         </button>
-                      ) : null}
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setTxModalCard(c)}
+                          style={btnStyle("#f1f5f9", "#334155")}
+                        >
+                          <MdHistory /> View
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        aria-label="More gift card actions"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenMenuId((prev) =>
+                            prev === c._id ? null : c._id
+                          );
+                        }}
+                        style={{
+                          ...btnStyle("#f8fafc", "#334155"),
+                          border: "1px solid #cbd5e1",
+                          padding: "5px 7px",
+                        }}
+                      >
+                        <MdMoreVert size={16} />
+                      </button>
+
+                      {openMenuId === c._id && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          style={kebabMenuStyle}
+                        >
+                          <button
+                            type="button"
+                            style={kebabItemStyle}
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              setBalanceModalCard(c);
+                              setAdjustAction("credit");
+                              setAdjustAmount("");
+                              setAdjustNote("");
+                            }}
+                          >
+                            <MdAccountBalanceWallet /> Adjust Balance
+                          </button>
+                          <button
+                            type="button"
+                            style={kebabItemStyle}
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              setExpiryModalCard(c);
+                              setNewExpiryDate(
+                                c.expiresAt
+                                  ? new Date(c.expiresAt)
+                                      .toISOString()
+                                      .slice(0, 10)
+                                  : ""
+                              );
+                            }}
+                          >
+                            <MdCalendarToday /> Update Expiry
+                          </button>
+                          <button
+                            type="button"
+                            style={kebabItemStyle}
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              setTxModalCard(c);
+                            }}
+                          >
+                            <MdHistory /> History ({c.transactions?.length || 0})
+                          </button>
+                          {c.status === "active" && c.recipientEmail && (
+                            <button
+                              type="button"
+                              style={{ ...kebabItemStyle, color: "#0369a1" }}
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                handleResend(c._id);
+                              }}
+                            >
+                              <MdSend /> Resend Email &amp; PIN
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -459,6 +675,155 @@ const GiftCards = () => {
           </table>
         )}
       </div>
+
+      {/* Adjust Balance Modal */}
+      {balanceModalCard && (
+        <div style={modalBackdropStyle}>
+          <form onSubmit={handleAdjustBalance} style={modalCardStyle}>
+            <h3 style={{ marginTop: 0 }}>
+              Adjust Balance — {balanceModalCard.code}
+            </h3>
+            <p style={{ color: "#64748b", fontSize: "0.88rem" }}>
+              Current Balance: <strong>{formatPrice(balanceModalCard.balance)}</strong>
+            </p>
+            <label style={labelStyle}>Action</label>
+            <select
+              value={adjustAction}
+              onChange={(e) => setAdjustAction(e.target.value)}
+              style={inputStyle}
+            >
+              <option value="credit">Credit (Add Balance)</option>
+              <option value="debit">Debit (Deduct Balance)</option>
+            </select>
+            <label style={{ ...labelStyle, marginTop: "10px" }}>Amount (₹)</label>
+            <input
+              type="number"
+              min={1}
+              value={adjustAmount}
+              onChange={(e) => setAdjustAmount(e.target.value)}
+              style={inputStyle}
+              required
+            />
+            <label style={{ ...labelStyle, marginTop: "10px" }}>Reason / Note</label>
+            <input
+              type="text"
+              value={adjustNote}
+              onChange={(e) => setAdjustNote(e.target.value)}
+              style={inputStyle}
+              placeholder="e.g. Support goodwill credit"
+            />
+            <div style={modalActionsStyle}>
+              <button
+                type="button"
+                onClick={() => setBalanceModalCard(null)}
+                style={btnStyle("#e2e8f0", "#334155")}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={adjusting}
+                style={btnStyle("#0082c3", "#ffffff")}
+              >
+                {adjusting ? "Saving..." : "Save Adjustment"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Update Expiry Modal */}
+      {expiryModalCard && (
+        <div style={modalBackdropStyle}>
+          <form onSubmit={handleUpdateExpiry} style={modalCardStyle}>
+            <h3 style={{ marginTop: 0 }}>
+              Update Expiry — {expiryModalCard.code}
+            </h3>
+            <label style={labelStyle}>New Expiry Date</label>
+            <input
+              type="date"
+              value={newExpiryDate}
+              onChange={(e) => setNewExpiryDate(e.target.value)}
+              style={inputStyle}
+              required
+            />
+            <div style={modalActionsStyle}>
+              <button
+                type="button"
+                onClick={() => setExpiryModalCard(null)}
+                style={btnStyle("#e2e8f0", "#334155")}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={updatingExpiry}
+                style={btnStyle("#0082c3", "#ffffff")}
+              >
+                {updatingExpiry ? "Updating..." : "Update Expiry"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Transaction History Modal */}
+      {txModalCard && (
+        <div style={modalBackdropStyle}>
+          <div style={{ ...modalCardStyle, maxWidth: "560px" }}>
+            <h3 style={{ marginTop: 0 }}>
+              Transaction History — {txModalCard.code}
+            </h3>
+            <div style={{ maxHeight: "320px", overflowY: "auto" }}>
+              {!txModalCard.transactions ||
+              txModalCard.transactions.length === 0 ? (
+                <p style={{ color: "#64748b" }}>No transactions recorded.</p>
+              ) : (
+                [...txModalCard.transactions]
+                  .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+                  .map((tx, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        padding: "10px 0",
+                        borderBottom: "1px solid #e2e8f0",
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 600, color: "#0f172a" }}>
+                          {tx.note || tx.type}
+                        </div>
+                        <small style={{ color: "#64748b" }}>
+                          {new Date(tx.createdAt).toLocaleString("en-IN")}
+                        </small>
+                      </div>
+                      <strong
+                        style={{
+                          color: tx.type === "credit" ? "#16a34a" : "#dc2626",
+                        }}
+                      >
+                        {tx.type === "credit" ? "+" : "-"}
+                        {formatPrice(tx.amount)}
+                      </strong>
+                    </div>
+                  ))
+              )}
+            </div>
+            <div style={modalActionsStyle}>
+              <button
+                type="button"
+                onClick={() => setTxModalCard(null)}
+                style={btnStyle("#0082c3", "#ffffff")}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -521,5 +886,75 @@ const btnStyle = (bg, color) => ({
   fontWeight: 600,
   cursor: "pointer",
 });
+
+const pillBadgeStyle = (bg, color) => ({
+  display: "inline-block",
+  background: bg,
+  color,
+  padding: "3px 10px",
+  borderRadius: "999px",
+  fontSize: "0.76rem",
+  fontWeight: 700,
+  textTransform: "lowercase",
+});
+
+const kebabMenuStyle = {
+  position: "absolute",
+  right: 0,
+  top: "100%",
+  marginTop: "4px",
+  background: "#ffffff",
+  border: "1px solid #e2e8f0",
+  borderRadius: "8px",
+  boxShadow: "0 10px 24px rgba(15, 23, 42, 0.14)",
+  minWidth: "180px",
+  zIndex: 50,
+  padding: "4px",
+  display: "flex",
+  flexDirection: "column",
+};
+
+const kebabItemStyle = {
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  width: "100%",
+  background: "transparent",
+  border: "none",
+  padding: "8px 10px",
+  borderRadius: "6px",
+  fontSize: "0.83rem",
+  fontWeight: 600,
+  color: "#0f172a",
+  cursor: "pointer",
+  textAlign: "left",
+};
+
+const modalBackdropStyle = {
+  position: "fixed",
+  inset: 0,
+  background: "rgba(15, 23, 42, 0.55)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "16px",
+  zIndex: 9999,
+};
+
+const modalCardStyle = {
+  width: "100%",
+  maxWidth: "440px",
+  background: "#ffffff",
+  borderRadius: "12px",
+  padding: "20px",
+  boxShadow: "0 20px 40px rgba(15, 23, 42, 0.2)",
+};
+
+const modalActionsStyle = {
+  display: "flex",
+  justifyContent: "flex-end",
+  gap: "8px",
+  marginTop: "16px",
+};
 
 export default GiftCards;

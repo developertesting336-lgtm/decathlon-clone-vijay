@@ -55,7 +55,13 @@ const maskEmail = (email) => {
   return `${visible}${"*".repeat(Math.max(local.length - visible.length, 4))}@${domain}`;
 };
 
-const ProfileSubSectionView = ({ activeTab, userEmail, onBack, onLogout }) => {
+const ProfileSubSectionView = ({
+  activeTab,
+  userEmail,
+  onBack,
+  onLogout,
+  onLoyaltyUpdated,
+}) => {
   const navigate = useNavigate();
   const [settings, setSettings] = useState(() => ({
     favouriteStore: "Decathlon Zirakpur (Chandigarh)",
@@ -75,6 +81,55 @@ const ProfileSubSectionView = ({ activeTab, userEmail, onBack, onLogout }) => {
   const [deleteOtp, setDeleteOtp] = useState("");
   const [sendingDeleteOtp, setSendingDeleteOtp] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
+
+  // Loyalty & Wallet state
+  const [loyaltySummary, setLoyaltySummary] = useState(null);
+  const [loadingLoyalty, setLoadingLoyalty] = useState(false);
+  const [redeemingPts, setRedeemingPts] = useState(false);
+  const [customPointsInput, setCustomPointsInput] = useState("200");
+
+  useEffect(() => {
+    if (activeTab === "rewards-shop" || activeTab === "points-history") {
+      const fetchLoyalty = async () => {
+        try {
+          setLoadingLoyalty(true);
+          const res = await api.get("/loyalty/summary");
+          setLoyaltySummary(res.data);
+        } catch (err) {
+          console.error("Failed to fetch loyalty summary:", err);
+        } finally {
+          setLoadingLoyalty(false);
+        }
+      };
+      fetchLoyalty();
+    }
+  }, [activeTab]);
+
+  const handleRedeemPoints = async (pts) => {
+    try {
+      setRedeemingPts(true);
+      const res = await api.post("/loyalty/redeem", { points: Number(pts) });
+      toast.success(res.data?.message || "Points redeemed to wallet!");
+      setLoyaltySummary((prev) => ({
+        ...(prev || {}),
+        walletBalance: res.data.walletBalance,
+        loyaltyPoints: res.data.loyaltyPoints,
+        loyaltyTier: res.data.loyaltyTier,
+        transactions: res.data.transactions || prev?.transactions || [],
+      }));
+      if (onLoyaltyUpdated) {
+        onLoyaltyUpdated({
+          walletBalance: res.data.walletBalance,
+          loyaltyPoints: res.data.loyaltyPoints,
+          loyaltyTier: res.data.loyaltyTier,
+        });
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to redeem points");
+    } finally {
+      setRedeemingPts(false);
+    }
+  };
 
   useEffect(() => {
     if (activeTab !== "delete-account") {
@@ -576,6 +631,196 @@ const ProfileSubSectionView = ({ activeTab, userEmail, onBack, onLogout }) => {
                   </button>
                 </div>
               </form>
+            )}
+          </div>
+        );
+      }
+
+      case "rewards-shop": {
+        const pts = Number(loyaltySummary?.loyaltyPoints || 0);
+        const wallet = Number(loyaltySummary?.walletBalance || 0);
+        const tier = loyaltySummary?.loyaltyTier || "Bronze";
+        const presets = [
+          { points: 100, inr: 50 },
+          { points: 200, inr: 100 },
+          { points: 500, inr: 250 },
+          { points: 1000, inr: 500 },
+        ];
+        return (
+          <div className="subview-card">
+            <h1 className="subview-title">Rewards Shop &amp; Decathlon Wallet</h1>
+            <p className="subview-subtitle">
+              Convert your loyalty points into instant Decathlon Wallet cash (200 pts = ₹100) and spend it at checkout.
+            </p>
+
+            {loadingLoyalty && !loyaltySummary ? (
+              <p className="subview-subtitle">Loading your rewards...</p>
+            ) : (
+              <>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+                    gap: "12px",
+                    marginBottom: "20px",
+                  }}
+                >
+                  <div className="subview-info-box" style={{ margin: 0 }}>
+                    <small style={{ color: "#64748b" }}>Available Points</small>
+                    <div style={{ fontSize: "1.4rem", fontWeight: 700, color: "#0082c3" }}>
+                      {pts} pts
+                    </div>
+                  </div>
+                  <div className="subview-info-box" style={{ margin: 0 }}>
+                    <small style={{ color: "#64748b" }}>Wallet Balance</small>
+                    <div style={{ fontSize: "1.4rem", fontWeight: 700, color: "#15803d" }}>
+                      ₹{wallet.toLocaleString("en-IN")}
+                    </div>
+                  </div>
+                  <div className="subview-info-box" style={{ margin: 0 }}>
+                    <small style={{ color: "#64748b" }}>Club Tier</small>
+                    <div style={{ fontSize: "1.4rem", fontWeight: 700, color: "#0f172a" }}>
+                      {tier}
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+                    gap: "12px",
+                    marginBottom: "20px",
+                  }}
+                >
+                  {presets.map((p) => {
+                    const canAfford = pts >= p.points;
+                    return (
+                      <div
+                        key={p.points}
+                        style={{
+                          border: "1px solid #e2e8f0",
+                          borderRadius: "10px",
+                          padding: "14px",
+                          background: "#ffffff",
+                          display: "flex",
+                          flexDirection: "column",
+                          justifyContent: "space-between",
+                          gap: "10px",
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: "1.05rem", color: "#0f172a" }}>
+                            ₹{p.inr} Wallet Cash
+                          </div>
+                          <div style={{ fontSize: "0.85rem", color: "#64748b" }}>
+                            Redeem {p.points} points
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="subview-primary-btn"
+                          disabled={!canAfford || redeemingPts}
+                          onClick={() => handleRedeemPoints(p.points)}
+                        >
+                          {redeemingPts
+                            ? "Redeeming..."
+                            : canAfford
+                            ? `Redeem ${p.points} pts`
+                            : `Need ${p.points - pts} more`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleRedeemPoints(customPointsInput);
+                  }}
+                  style={{
+                    display: "flex",
+                    gap: "10px",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <input
+                    type="number"
+                    min={100}
+                    step={100}
+                    value={customPointsInput}
+                    onChange={(e) => setCustomPointsInput(e.target.value)}
+                    className="subview-input"
+                    style={{ maxWidth: "200px", margin: 0 }}
+                    placeholder="Multiple of 100 pts"
+                  />
+                  <button
+                    type="submit"
+                    className="subview-outline-btn"
+                    disabled={redeemingPts || pts < 100}
+                  >
+                    Redeem Custom Points
+                  </button>
+                </form>
+              </>
+            )}
+          </div>
+        );
+      }
+
+      case "points-history": {
+        const txList = loyaltySummary?.transactions || [];
+        return (
+          <div className="subview-card">
+            <h1 className="subview-title">Points &amp; Wallet History</h1>
+            <p className="subview-subtitle">
+              Track every loyalty point earned, redeemed, and wallet transaction.
+            </p>
+            {loadingLoyalty && !loyaltySummary ? (
+              <p className="subview-subtitle">Loading history...</p>
+            ) : txList.length === 0 ? (
+              <div className="subview-info-box">
+                No points or wallet transactions yet. Earn 1 point for every ₹100 spent on delivered orders!
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                {txList.map((tx) => (
+                  <div
+                    key={tx._id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "12px 14px",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: "8px",
+                      background: "#ffffff",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 600, color: "#0f172a" }}>
+                        {tx.description || tx.category}
+                      </div>
+                      <small style={{ color: "#64748b" }}>
+                        {tx.category.toUpperCase()} •{" "}
+                        {new Date(tx.createdAt).toLocaleString("en-IN")}
+                      </small>
+                    </div>
+                    <strong
+                      style={{
+                        color: tx.type === "credit" ? "#16a34a" : "#dc2626",
+                      }}
+                    >
+                      {tx.type === "credit" ? "+" : "-"}
+                      {tx.category === "wallet"
+                        ? `₹${tx.amount}`
+                        : `${tx.amount} pts`}
+                    </strong>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         );

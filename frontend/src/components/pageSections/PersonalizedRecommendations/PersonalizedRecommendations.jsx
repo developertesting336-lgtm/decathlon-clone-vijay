@@ -8,7 +8,9 @@ import {
   MdAutoAwesome,
 } from "react-icons/md";
 import { FiCompass, FiShoppingCart } from "react-icons/fi";
+import toast from "react-hot-toast";
 import api, { useWishlist } from "../../../api/axios";
+import { addToGuestCart } from "../../../utils/guestCart";
 import socket from "../../../socket/socket";
 import ProductSizeModal from "../../ProductSizeModal";
 import "./PersonalizedRecommendations.css";
@@ -18,8 +20,74 @@ const PersonalizedRecommendations = () => {
   const [reason, setReason] = useState("");
   const [loading, setLoading] = useState(true);
   const [selectedProduct, setSelectedProduct] = useState(null);
+  const [selectedSize, setSelectedSize] = useState("");
+  const [selectedColor, setSelectedColor] = useState("");
+  const [quantity, setQuantity] = useState(1);
+  const [adding, setAdding] = useState(false);
   const scrollRef = useRef(null);
   const { isWishlisted, handleToggle } = useWishlist();
+
+  const handleOpenAddToCart = (prod) => {
+    const sizes = Array.isArray(prod?.size) ? prod.size : [];
+    const colors = Array.isArray(prod?.color) ? prod.color : [];
+    setSelectedProduct(prod);
+    setSelectedSize(sizes[0] || "");
+    setSelectedColor(colors[0] || "");
+    setQuantity(1);
+  };
+
+  const handleCloseModal = () => {
+    if (adding) return;
+    setSelectedProduct(null);
+    setSelectedSize("");
+    setSelectedColor("");
+    setQuantity(1);
+  };
+
+  const handleAddToCart = async () => {
+    if (!selectedProduct) return;
+    const token = localStorage.getItem("token");
+    if (!token) {
+      const res = addToGuestCart(
+        selectedProduct,
+        selectedSize || "",
+        selectedColor || "",
+        Number(quantity) || 1
+      );
+      if (res.success) {
+        toast.success(res.message);
+        handleCloseModal();
+      } else {
+        toast.error(res.message);
+      }
+      return;
+    }
+
+    try {
+      setAdding(true);
+      const response = await api.post(
+        "/cart",
+        {
+          productId: selectedProduct._id,
+          quantity: Number(quantity) || 1,
+          size: selectedSize || "",
+          color: selectedColor || "",
+        },
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      toast.success(response?.data?.message || "Product added to cart");
+      window.dispatchEvent(new Event("cartUpdated"));
+      handleCloseModal();
+    } catch (error) {
+      toast.error(
+        error?.response?.data?.message || "Failed to add product to cart"
+      );
+    } finally {
+      setAdding(false);
+    }
+  };
 
   // Get logged-in user details if available
   const user = (() => {
@@ -271,7 +339,7 @@ const PersonalizedRecommendations = () => {
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
-                      setSelectedProduct(prod);
+                      handleOpenAddToCart(prod);
                     }}
                   >
                     <FiShoppingCart size={14} />
@@ -288,7 +356,17 @@ const PersonalizedRecommendations = () => {
       {selectedProduct && (
         <ProductSizeModal
           product={selectedProduct}
-          onClose={() => setSelectedProduct(null)}
+          selectedSize={selectedSize}
+          setSelectedSize={setSelectedSize}
+          selectedColor={selectedColor}
+          setSelectedColor={setSelectedColor}
+          quantity={quantity}
+          setQuantity={setQuantity}
+          onClose={handleCloseModal}
+          onAddToCart={handleAddToCart}
+          adding={adding}
+          getImageUrl={getImageUrl}
+          formatPrice={formatPrice}
         />
       )}
     </section>

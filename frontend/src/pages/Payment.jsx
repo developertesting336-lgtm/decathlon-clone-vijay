@@ -128,6 +128,8 @@ const AlternativePaymentModal = ({
   selectedBank,
   selectedPayLater,
   payLaterMobile,
+  appliedGiftCard,
+  rewardEnabled,
   onClose,
   onSuccess,
 }) => {
@@ -165,6 +167,9 @@ const AlternativePaymentModal = ({
             addressId: checkoutData.addressId,
             deliveryOption: checkoutData.deliveryOption || "standard",
             couponCode: checkoutData.couponCode || "",
+            giftCardCode: appliedGiftCard?.code || "",
+            giftCardPin: appliedGiftCard?.pin || "",
+            useWallet: Boolean(rewardEnabled),
             paymentMethod: selectedMethod.toUpperCase(),
             paymentStatus: "paid",
           },
@@ -175,6 +180,7 @@ const AlternativePaymentModal = ({
         if (createdOrder?._id) {
           sessionStorage.removeItem("checkout_data");
           sessionStorage.removeItem("applied_coupon");
+          sessionStorage.removeItem("applied_gift_card");
           window.dispatchEvent(new Event("cartUpdated"));
 
           toast.success("Payment successful! Order created.");
@@ -240,6 +246,8 @@ const StripePaymentForm = ({
   selectedUpiApp,
   vpaId,
   upiOption,
+  appliedGiftCard,
+  rewardEnabled,
   onClose,
   onSuccess,
 }) => {
@@ -334,6 +342,9 @@ const StripePaymentForm = ({
               addressId: checkoutData.addressId,
               deliveryOption: checkoutData.deliveryOption || "standard",
               couponCode: checkoutData.couponCode || "",
+              giftCardCode: appliedGiftCard?.code || "",
+              giftCardPin: appliedGiftCard?.pin || "",
+              useWallet: Boolean(rewardEnabled),
               paymentMethod: "CARD",
               paymentStatus: "paid",
               stripePaymentIntentId: paymentIntent.id,
@@ -346,6 +357,7 @@ const StripePaymentForm = ({
             sessionStorage.removeItem("checkout_data");
             localStorage.removeItem("pending_checkout_data");
             sessionStorage.removeItem("applied_coupon");
+            sessionStorage.removeItem("applied_gift_card");
             window.dispatchEvent(new Event("cartUpdated"));
 
             toast.success("Payment successful! Order created.");
@@ -453,6 +465,9 @@ const StripePaymentForm = ({
                 addressId: checkoutData.addressId,
                 deliveryOption: checkoutData.deliveryOption || "standard",
                 couponCode: checkoutData.couponCode || "",
+                giftCardCode: appliedGiftCard?.code || "",
+                giftCardPin: appliedGiftCard?.pin || "",
+                useWallet: Boolean(rewardEnabled),
                 paymentMethod: "UPI",
                 paymentStatus: "paid",
                 stripePaymentIntentId: result.paymentIntent.id,
@@ -465,6 +480,7 @@ const StripePaymentForm = ({
               sessionStorage.removeItem("checkout_data");
               localStorage.removeItem("pending_checkout_data");
               sessionStorage.removeItem("applied_coupon");
+              sessionStorage.removeItem("applied_gift_card");
               window.dispatchEvent(new Event("cartUpdated"));
 
               toast.success("UPI payment successful! Order created.");
@@ -602,6 +618,20 @@ const Payment = () => {
   const [selectedPayLater, setSelectedPayLater] = useState("simpl");
   const [payLaterMobile, setPayLaterMobile] = useState("");
 
+  // Gift Card Redemption State
+  const [giftCardCodeInput, setGiftCardCodeInput] = useState("");
+  const [giftCardPinInput, setGiftCardPinInput] = useState("");
+  const [applyingGiftCard, setApplyingGiftCard] = useState(false);
+  const giftCardInputRef = useRef(null);
+  const [appliedGiftCard, setAppliedGiftCard] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem("applied_gift_card");
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
   const [loading, setLoading] = useState(true);
 
   const [paymentLoading, setPaymentLoading] = useState(false);
@@ -614,11 +644,28 @@ const Payment = () => {
 
   const [showAltModal, setShowAltModal] = useState(false);
 
-  const [rewardEnabled, setRewardEnabled] = useState(false);
+  const [rewardEnabled, setRewardEnabled] = useState(() => {
+    try {
+      return sessionStorage.getItem("use_wallet") === "true";
+    } catch {
+      return false;
+    }
+  });
 
-  const rewardBalance = 0;
+  const [rewardBalance, setRewardBalance] = useState(0);
 
   const hasVerifiedRedirectRef = useRef(false);
+
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+    if (!token || orderId) return;
+    api
+      .get("/loyalty/summary", getAuthConfig())
+      .then((res) => {
+        setRewardBalance(Number(res.data?.walletBalance || 0));
+      })
+      .catch(() => {});
+  }, [orderId]);
 
   /* =====================================================
      FETCH ORDER OR LOAD CHECKOUT SESSION
@@ -862,12 +909,26 @@ const Payment = () => {
             return;
           }
 
+          const savedGiftCard = (() => {
+            try {
+              const rawGc = sessionStorage.getItem("applied_gift_card");
+              return rawGc ? JSON.parse(rawGc) : null;
+            } catch {
+              return null;
+            }
+          })();
+
+          const savedUseWallet = sessionStorage.getItem("use_wallet") === "true";
+
           const orderRes = await api.post(
             "/orders",
             {
               addressId,
               deliveryOption: checkoutData.deliveryOption || "standard",
               couponCode: checkoutData.couponCode || "",
+              giftCardCode: savedGiftCard?.code || "",
+              giftCardPin: savedGiftCard?.pin || "",
+              useWallet: savedUseWallet,
               paymentMethod:
                 paymentIntent.payment_method_types?.[0] === "upi"
                   ? "UPI"
@@ -883,6 +944,8 @@ const Payment = () => {
             sessionStorage.removeItem("checkout_data");
             localStorage.removeItem("pending_checkout_data");
             sessionStorage.removeItem("applied_coupon");
+            sessionStorage.removeItem("applied_gift_card");
+            sessionStorage.removeItem("use_wallet");
             window.dispatchEvent(new Event("cartUpdated"));
 
             toast.success("Payment verified! Order placed successfully.", {
@@ -970,6 +1033,8 @@ const Payment = () => {
       setShowStripe(false);
       setClientSecret("");
 
+      sessionStorage.setItem("use_wallet", String(Boolean(rewardEnabled)));
+
       const paymentMethod = selectedMethod === "upi" ? "UPI" : "CARD";
       const checkoutData = JSON.parse(
         sessionStorage.getItem("checkout_data") || "{}"
@@ -985,6 +1050,9 @@ const Payment = () => {
             addressId: checkoutData.addressId,
             deliveryOption: checkoutData.deliveryOption || order?.deliveryOption || "standard",
             couponCode: checkoutData.couponCode || order?.couponCode || "",
+            giftCardCode: appliedGiftCard?.code || "",
+            giftCardPin: appliedGiftCard?.pin || "",
+            useWallet: Boolean(rewardEnabled),
           };
 
       const response = await api.post(
@@ -1084,6 +1152,9 @@ const Payment = () => {
           addressId: checkoutData.addressId || order?.shippingAddress?._id,
           deliveryOption: checkoutData.deliveryOption || order?.deliveryOption || "standard",
           couponCode: checkoutData.couponCode || order?.couponCode || "",
+          giftCardCode: appliedGiftCard?.code || "",
+          giftCardPin: appliedGiftCard?.pin || "",
+          useWallet: Boolean(rewardEnabled),
           paymentMethod: "COD",
         },
         getAuthConfig(),
@@ -1097,6 +1168,7 @@ const Payment = () => {
 
       sessionStorage.removeItem("checkout_data");
       sessionStorage.removeItem("applied_coupon");
+      sessionStorage.removeItem("applied_gift_card");
       window.dispatchEvent(new Event("cartUpdated"));
 
       toast.success("Order placed successfully");
@@ -1143,7 +1215,20 @@ const Payment = () => {
 
   const deliveryCharge = Number(order?.deliveryCharge || 0);
 
-  const totalAmount = Number(order?.totalAmount || 0);
+  const baseOrderTotal = Number(order?.totalAmount || 0);
+  const giftCardDiscount = orderId
+    ? Number(order?.giftCardDiscount || 0)
+    : Math.min(Number(appliedGiftCard?.applicableAmount || 0), baseOrderTotal);
+  const afterGiftCardTotal = Math.max(
+    0,
+    baseOrderTotal - (orderId ? 0 : giftCardDiscount)
+  );
+  const walletUsed = orderId
+    ? Number(order?.walletAmountUsed || 0)
+    : rewardEnabled
+    ? Math.min(rewardBalance, afterGiftCardTotal)
+    : 0;
+  const totalAmount = Math.max(0, afterGiftCardTotal - (orderId ? 0 : walletUsed));
 
   const totalMRP = Number(
     order?.totalMRP ||
@@ -1166,7 +1251,85 @@ const Payment = () => {
         .join(", ")
     : "No delivery address specified";
 
-  const totalSavings = discount + couponDiscount;
+  const totalSavings = discount + couponDiscount + giftCardDiscount + walletUsed;
+
+  const handleApplyGiftCard = async (e) => {
+    e.preventDefault();
+    if (!giftCardCodeInput.trim() || !giftCardPinInput.trim()) {
+      toast.error("Enter gift card code and 4-digit PIN");
+      return;
+    }
+    try {
+      setApplyingGiftCard(true);
+      const res = await api.post(
+        "/gift-cards/validate-redemption",
+        {
+          code: giftCardCodeInput.trim(),
+          pin: giftCardPinInput.trim(),
+          orderAmount: baseOrderTotal,
+        },
+        getAuthConfig()
+      );
+      const gcData = {
+        code: res.data.code,
+        pin: giftCardPinInput.trim(),
+        balance: res.data.balance,
+        applicableAmount: res.data.applicableAmount,
+      };
+      setAppliedGiftCard(gcData);
+      sessionStorage.setItem("applied_gift_card", JSON.stringify(gcData));
+      toast.success(`Gift card applied (-${formatPrice(gcData.applicableAmount)})`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Invalid gift card or PIN");
+    } finally {
+      setApplyingGiftCard(false);
+    }
+  };
+
+  const handleRemoveGiftCard = () => {
+    setAppliedGiftCard(null);
+    sessionStorage.removeItem("applied_gift_card");
+    setGiftCardCodeInput("");
+    setGiftCardPinInput("");
+    toast.success("Gift card removed");
+  };
+
+  const handleGiftCardFullPayment = async () => {
+    try {
+      setPaymentLoading(true);
+      const checkoutData = JSON.parse(
+        sessionStorage.getItem("checkout_data") || "{}"
+      );
+      const response = await api.post(
+        "/orders",
+        {
+          addressId: checkoutData.addressId || order?.shippingAddress?._id,
+          deliveryOption: checkoutData.deliveryOption || order?.deliveryOption || "standard",
+          couponCode: checkoutData.couponCode || order?.couponCode || "",
+                  giftCardCode: appliedGiftCard?.code || "",
+          giftCardPin: appliedGiftCard?.pin || "",
+          useWallet: Boolean(rewardEnabled),
+          paymentMethod: appliedGiftCard ? "GIFTCARD" : "WALLET",
+        },
+        getAuthConfig()
+      );
+      const createdOrder = response.data?.order;
+      if (!createdOrder?._id) {
+        toast.error("Failed to place order");
+        return;
+      }
+      sessionStorage.removeItem("checkout_data");
+      sessionStorage.removeItem("applied_coupon");
+      sessionStorage.removeItem("applied_gift_card");
+      window.dispatchEvent(new Event("cartUpdated"));
+      toast.success("Order paid with Gift Card!");
+      navigate(`/order-success/${createdOrder._id}`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Gift card redemption failed");
+    } finally {
+      setPaymentLoading(false);
+    }
+  };
 
   /* =====================================================
      LOADING
@@ -1254,9 +1417,22 @@ const Payment = () => {
                   <button
                     type="button"
                     className="gift-card-btn"
-                    onClick={() => toast("Gift card redeem feature coming soon")}
+                    onClick={() => {
+                      if (orderId) {
+                        toast.error("Gift cards can only be applied on new checkout orders");
+                        return;
+                      }
+                      if (giftCardInputRef.current) {
+                        giftCardInputRef.current.scrollIntoView({
+                          behavior: "smooth",
+                          block: "center",
+                        });
+                        giftCardInputRef.current.focus();
+                      }
+                    }}
                   >
-                    <span>+</span> ADD GIFT CARD
+                    <span>{appliedGiftCard ? "✓" : "+"}</span>{" "}
+                    {appliedGiftCard ? "GIFT CARD APPLIED" : "ADD GIFT CARD"}
                   </button>
                 </div>
                 <div className="gift-links">
@@ -1667,6 +1843,26 @@ const Payment = () => {
                   </div>
                 )}
 
+                {giftCardDiscount > 0 && (
+                  <div className="payment-summary-row coupon-row">
+                    <span>
+                      Gift Card ({order?.giftCardCode || appliedGiftCard?.code})
+                    </span>
+                    <strong className="payment-discount-val">
+                      -{formatPrice(giftCardDiscount)}
+                    </strong>
+                  </div>
+                )}
+
+                {walletUsed > 0 && (
+                  <div className="payment-summary-row coupon-row">
+                    <span>Decathlon Wallet</span>
+                    <strong className="payment-discount-val">
+                      -{formatPrice(walletUsed)}
+                    </strong>
+                  </div>
+                )}
+
                 <div className="payment-summary-row">
                   <span>Convenience fee</span>
                   <strong>
@@ -1692,19 +1888,130 @@ const Payment = () => {
                   </div>
                 )}
 
+                {!orderId && (
+                  <div
+                    style={{
+                      margin: "12px 0",
+                      padding: "10px 12px",
+                      borderRadius: "8px",
+                      background: "#f8fafc",
+                      border: "1px solid #e2e8f0",
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: "0.84rem",
+                        fontWeight: 700,
+                        color: "#0f172a",
+                        marginBottom: "6px",
+                      }}
+                    >
+                      Have a Decathlon Gift Card?
+                    </div>
+                    {appliedGiftCard ? (
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "8px",
+                          fontSize: "0.84rem",
+                          color: "#15803d",
+                        }}
+                      >
+                        <span>
+                          <strong>{appliedGiftCard.code}</strong> applied (-
+                          {formatPrice(giftCardDiscount)})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleRemoveGiftCard}
+                          style={{
+                            background: "none",
+                            border: "none",
+                            color: "#dc2626",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ) : (
+                      <form
+                        onSubmit={handleApplyGiftCard}
+                        style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}
+                      >
+                        <input
+                          ref={giftCardInputRef}
+                          type="text"
+                          placeholder="DCLG-XXXX-XXXX-XXXX"
+                          value={giftCardCodeInput}
+                          onChange={(e) => setGiftCardCodeInput(e.target.value)}
+                          style={{
+                            flex: "1 1 130px",
+                            padding: "6px 8px",
+                            borderRadius: "6px",
+                            border: "1px solid #cbd5e1",
+                            fontSize: "0.82rem",
+                          }}
+                        />
+                        <input
+                          type="password"
+                          maxLength={4}
+                          placeholder="PIN"
+                          value={giftCardPinInput}
+                          onChange={(e) => setGiftCardPinInput(e.target.value)}
+                          style={{
+                            width: "56px",
+                            padding: "6px 8px",
+                            borderRadius: "6px",
+                            border: "1px solid #cbd5e1",
+                            fontSize: "0.82rem",
+                          }}
+                        />
+                        <button
+                          type="submit"
+                          disabled={applyingGiftCard}
+                          style={{
+                            background: "#0082c3",
+                            color: "#fff",
+                            border: "none",
+                            borderRadius: "6px",
+                            padding: "6px 10px",
+                            fontSize: "0.82rem",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {applyingGiftCard ? "..." : "Apply"}
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                )}
+
                 <button
                   type="button"
                   className="payment-sidebar-pay-btn"
-                  onClick={selectedMethod === "cod" ? handleCOD : startOnlinePayment}
+                  onClick={
+                    totalAmount === 0 && (appliedGiftCard || walletUsed > 0)
+                      ? handleGiftCardFullPayment
+                      : selectedMethod === "cod"
+                      ? handleCOD
+                      : startOnlinePayment
+                  }
                   disabled={creatingIntent || paymentLoading}
                 >
-                  {creatingIntent || paymentLoading ? (
-                    "Processing..."
-                  ) : selectedMethod === "cod" ? (
-                    `Confirm & Place Order ${formatPrice(totalAmount)}`
-                  ) : (
-                    `Proceed to Pay ${formatPrice(totalAmount)}`
-                  )}
+                  {creatingIntent || paymentLoading
+                    ? "Processing..."
+                    : totalAmount === 0 && (appliedGiftCard || walletUsed > 0)
+                    ? walletUsed > 0 && !appliedGiftCard
+                      ? "Confirm & Pay with Wallet (₹0)"
+                      : "Confirm & Pay with Gift Card / Wallet (₹0)"
+                    : selectedMethod === "cod"
+                    ? `Confirm & Place Order ${formatPrice(totalAmount)}`
+                    : `Proceed to Pay ${formatPrice(totalAmount)}`}
                 </button>
               </div>
 
@@ -1715,15 +2022,21 @@ const Payment = () => {
                 </div>
 
                 <div className="payment-reward-text">
-                  <strong>Sporty Rewards: ₹${rewardBalance}</strong>
-                  <span>Available Balance: ₹${rewardBalance}</span>
+                  <strong>Decathlon Wallet: {formatPrice(rewardBalance)}</strong>
+                  <span>Available Balance: {formatPrice(rewardBalance)}</span>
                 </div>
 
                 <button
                   type="button"
                   className={rewardEnabled ? "payment-toggle active" : "payment-toggle"}
                   disabled={rewardBalance <= 0}
-                  onClick={() => setRewardEnabled((prev) => !prev)}
+                  onClick={() =>
+                    setRewardEnabled((prev) => {
+                      const next = !prev;
+                      sessionStorage.setItem("use_wallet", String(next));
+                      return next;
+                    })
+                  }
                   aria-label="Toggle Sporty Rewards"
                 >
                   <span />
@@ -1763,12 +2076,14 @@ const Payment = () => {
           }}
         >
           <StripePaymentForm
-            order={order}
+            order={{ ...order, totalAmount }}
             clientSecret={clientSecret}
             selectedMethod={selectedMethod}
             selectedUpiApp={selectedUpiApp}
             vpaId={vpaId}
             upiOption={upiOption}
+            appliedGiftCard={appliedGiftCard}
+            rewardEnabled={rewardEnabled}
             onClose={() => {
               setShowStripe(false);
               setClientSecret("");
@@ -1782,11 +2097,13 @@ const Payment = () => {
         order &&
         (selectedMethod === "netbanking" || selectedMethod === "paylater") && (
           <AlternativePaymentModal
-            order={order}
+            order={{ ...order, totalAmount }}
             selectedMethod={selectedMethod}
             selectedBank={selectedBank}
             selectedPayLater={selectedPayLater}
             payLaterMobile={payLaterMobile}
+            appliedGiftCard={appliedGiftCard}
+            rewardEnabled={rewardEnabled}
             onClose={() => setShowAltModal(false)}
             onSuccess={handlePaymentSuccess}
           />

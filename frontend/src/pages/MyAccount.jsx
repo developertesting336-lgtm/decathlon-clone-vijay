@@ -535,6 +535,24 @@ const MyAccount = () => {
   const [editingAddress, setEditingAddress] = useState(null);
 
   const [user, setUser] = useState(null);
+  const [walletSummary, setWalletSummary] = useState({
+    walletBalance: 0,
+    loyaltyPoints: 0,
+  });
+
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+    if (!token) return;
+    api
+      .get("/loyalty/summary", getAuthConfig())
+      .then((res) => {
+        setWalletSummary({
+          walletBalance: Number(res.data?.walletBalance || 0),
+          loyaltyPoints: Number(res.data?.loyaltyPoints || 0),
+        });
+      })
+      .catch(() => {});
+  }, []);
 
   const RETURN_WINDOW_DAYS = 7;
 
@@ -1295,14 +1313,16 @@ const MyAccount = () => {
                 {/* Points Pill */}
                 <div
                   className="orders-points-pill"
-                  onClick={() => navigate("/profile?tab=decathlon-card")}
-                  title="View Decathlon Club Rewards"
+                  onClick={() => navigate("/profile?tab=rewards-shop")}
+                  title="Redeem Loyalty Points"
                 >
                   <div className="orders-points-left">
                     <FiAward className="orders-points-icon" />
                     <div>
                       <span className="orders-points-label">Loyalty Points</span>
-                      <strong className="orders-points-value">{user?.points || 0} Pts</strong>
+                      <strong className="orders-points-value">
+                        {walletSummary.loyaltyPoints || user?.loyaltyPoints || user?.points || 0} Pts
+                      </strong>
                     </div>
                   </div>
                   <span className="orders-points-btn">Redeem</span>
@@ -1311,11 +1331,30 @@ const MyAccount = () => {
                 <div className="orders-loyalty-progress-mini">
                   <div
                     className="orders-loyalty-progress-bar"
-                    style={{ width: `${Math.min(100, Math.max(12, ((user?.points || 0) / 200) * 100))}%` }}
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.max(
+                          12,
+                          ((walletSummary.loyaltyPoints || user?.loyaltyPoints || user?.points || 0) /
+                            200) *
+                            100
+                        )
+                      )}%`,
+                    }}
                   />
                 </div>
                 <span className="orders-loyalty-note">
-                  Earn {Math.max(0, 200 - (user?.points || 0))} more pts to unlock ₹100 voucher
+                  Earn{" "}
+                  {Math.max(
+                    0,
+                    200 -
+                      (walletSummary.loyaltyPoints ||
+                        user?.loyaltyPoints ||
+                        user?.points ||
+                        0)
+                  )}{" "}
+                  more pts to unlock ₹100 voucher
                 </span>
               </div>
 
@@ -1351,25 +1390,15 @@ const MyAccount = () => {
                 <button
                   type="button"
                   className="orders-nav-item"
-                  onClick={() => toast("Wallet features coming soon", { icon: "💳" })}
+                  onClick={() => navigate("/profile?tab=rewards-shop")}
                 >
                   <div className="orders-nav-icon-box box-cyan">
                     <FiCreditCard />
                   </div>
                   <span>Wallet</span>
-                  <strong className="orders-nav-val">₹0</strong>
-                </button>
-
-                <button
-                  type="button"
-                  className="orders-nav-item"
-                  onClick={() => navigate("/profile?tab=decathlon-card")}
-                >
-                  <div className="orders-nav-icon-box box-amber">
-                    <FiAward />
-                  </div>
-                  <span>Sporty Rewards</span>
-                  <strong className="orders-nav-val">{user?.points || 0} pts</strong>
+                  <strong className="orders-nav-val">
+                    {formatPrice(walletSummary.walletBalance)}
+                  </strong>
                 </button>
 
                 <button

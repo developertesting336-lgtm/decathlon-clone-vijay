@@ -5,6 +5,17 @@ import toast from "react-hot-toast";
 import SizeGuide from "./SizeGuide/SizeGuide";
 import "../styles/ProductSizeModal.css";
 
+const defaultGetImageUrl = (image) => {
+  if (!image) return "";
+  if (typeof image === "string" && (image.startsWith("http://") || image.startsWith("https://"))) {
+    return image;
+  }
+  return image;
+};
+
+const defaultFormatPrice = (price) =>
+  `₹${Number(price || 0).toLocaleString("en-IN")}`;
+
 const ProductSizeModal = ({
   product,
   selectedSize,
@@ -21,6 +32,11 @@ const ProductSizeModal = ({
 }) => {
   const [showSizeGuide, setShowSizeGuide] = useState(false);
   if (!product) return null;
+
+  const resolveImageUrl =
+    typeof getImageUrl === "function" ? getImageUrl : defaultGetImageUrl;
+  const resolvePrice =
+    typeof formatPrice === "function" ? formatPrice : defaultFormatPrice;
 
   const convertToArray = (value) => {
     if (Array.isArray(value)) {
@@ -147,7 +163,7 @@ const ProductSizeModal = ({
           <div className="product-size-product-image">
             {product.images?.[0] ? (
               <img
-                src={getImageUrl(product.images[0])}
+                src={resolveImageUrl(product.images[0])}
                 alt={product.name || "Product"}
               />
             ) : (
@@ -187,9 +203,9 @@ const ProductSizeModal = ({
             </div>
 
             <div className="product-size-price">
-              <strong>{formatPrice(sellingPrice)}</strong>
+              <strong>{resolvePrice(sellingPrice)}</strong>
 
-              {mrp > sellingPrice && <span>MRP {formatPrice(mrp)}</span>}
+              {mrp > sellingPrice && <span>MRP {resolvePrice(mrp)}</span>}
             </div>
           </div>
         </div>

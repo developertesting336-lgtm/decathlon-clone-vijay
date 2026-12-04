@@ -257,6 +257,17 @@ export const generateInvoicePdf = (order) => {
           : "Discount:";
         drawSummaryRow(couponLabel, `- ${formatCurrency(discount)}`, false, "#16a34a");
       }
+      const giftCardDiscount = Number(order.giftCardDiscount || 0);
+      if (giftCardDiscount > 0) {
+        const gcLabel = order.giftCardCode
+          ? `Gift Card (${order.giftCardCode}):`
+          : "Gift Card:";
+        drawSummaryRow(gcLabel, `- ${formatCurrency(giftCardDiscount)}`, false, "#0082c3");
+      }
+      const walletUsed = Number(order.walletAmountUsed || 0);
+      if (walletUsed > 0) {
+        drawSummaryRow("Decathlon Wallet:", `- ${formatCurrency(walletUsed)}`, false, "#0082c3");
+      }
 
       doc
         .moveTo(summaryLabelX, y - 2)

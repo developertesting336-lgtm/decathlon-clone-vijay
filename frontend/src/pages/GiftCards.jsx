@@ -65,6 +65,7 @@ const GiftCards = () => {
   const [myCards, setMyCards] = useState([]);
   const [loadingCards, setLoadingCards] = useState(false);
   const [resendingId, setResendingId] = useState(null);
+  const [expandedTxCardId, setExpandedTxCardId] = useState(null);
 
   const token = localStorage.getItem("token");
   const isLoggedIn = Boolean(token && !isTokenExpired(token));
@@ -454,6 +455,24 @@ const GiftCards = () => {
                 <div className="gc-muted">
                   Valid until {formatDate(balanceResult.expiresAt)}
                 </div>
+
+                {balanceResult.transactions?.length > 0 && (
+                  <div className="gc-tx-list" style={{ marginTop: "14px", textAlign: "left" }}>
+                    <div className="gc-tx-heading">Recent Transactions</div>
+                    {balanceResult.transactions.map((tx, idx) => (
+                      <div key={idx} className="gc-tx-row">
+                        <div>
+                          <div className="gc-tx-note">{tx.note || tx.type}</div>
+                          <small className="gc-muted">{formatDate(tx.createdAt)}</small>
+                        </div>
+                        <strong className={tx.type === "credit" ? "gc-tx-credit" : "gc-tx-debit"}>
+                          {tx.type === "credit" ? "+" : "-"}
+                          {formatPrice(tx.amount)}
+                        </strong>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -514,6 +533,56 @@ const GiftCards = () => {
                           ? "Sending..."
                           : "Resend Email & New PIN"}
                       </button>
+                    )}
+
+                    <button
+                      type="button"
+                      className="gc-tx-toggle-btn"
+                      onClick={() =>
+                        setExpandedTxCardId((prev) =>
+                          prev === card._id ? null : card._id
+                        )
+                      }
+                    >
+                      {expandedTxCardId === card._id
+                        ? "Hide Transaction History"
+                        : `Transaction History (${card.transactions?.length || 0})`}
+                    </button>
+
+                    {expandedTxCardId === card._id && (
+                      <div className="gc-tx-list">
+                        {!card.transactions || card.transactions.length === 0 ? (
+                          <div className="gc-muted">No transactions yet.</div>
+                        ) : (
+                          [...card.transactions]
+                            .sort(
+                              (a, b) =>
+                                new Date(b.createdAt) - new Date(a.createdAt)
+                            )
+                            .map((tx, idx) => (
+                              <div key={idx} className="gc-tx-row">
+                                <div>
+                                  <div className="gc-tx-note">
+                                    {tx.note || tx.type}
+                                  </div>
+                                  <small className="gc-muted">
+                                    {formatDate(tx.createdAt)}
+                                  </small>
+                                </div>
+                                <strong
+                                  className={
+                                    tx.type === "credit"
+                                      ? "gc-tx-credit"
+                                      : "gc-tx-debit"
+                                  }
+                                >
+                                  {tx.type === "credit" ? "+" : "-"}
+                                  {formatPrice(tx.amount)}
+                                </strong>
+                              </div>
+                            ))
+                        )}
+                      </div>
                     )}
                   </div>
                 ))}

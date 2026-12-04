@@ -2,6 +2,7 @@ import "dotenv/config";
 import mongoose from "mongoose";
 import Stripe from "stripe";
 import Order from "../models/Order.js";
+import User from "../models/User.js";
 import Cart from "../models/cart.js";
 import Product from "../models/Product.js";
 import Address from "../models/Address.js";
@@ -26,6 +27,16 @@ import {
 } from "../services/notificationService.js";
 import { generateInvoicePdf } from "../utils/invoiceGenerator.js";
 import { isRequestAdmin } from "../middleware/authMiddleware.js";
+import {
+  validateGiftCardForRedemption,
+  redeemGiftCardAtomically,
+  refundGiftCardBalance,
+} from "../services/giftCardService.js";
+import {
+  awardOrderLoyaltyPoints,
+  debitWalletAtomically,
+  creditWallet,
+} from "../services/loyaltyService.js";
 
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
@@ -85,6 +96,9 @@ const createOrder = async (req, res) => {
       paymentMethod = "COD",
       deliveryOption = "standard",
       couponCode,
+      giftCardCode,
+      giftCardPin,
+      useWallet = false,
     } = req.body;
 
     if (!addressId) {
@@ -316,9 +330,48 @@ const createOrder = async (req, res) => {
     }
 
     const discount = verifiedCouponDiscount;
-    const totalAmount = Math.max(
+    const payableBeforeGiftCard = Math.max(
       0,
       Math.round((subtotal - discount + deliveryCharge) * 100) / 100
+    );
+
+    let giftCardDiscount = 0;
+    let appliedGiftCard = null;
+    if (giftCardCode && typeof giftCardCode === "string" && giftCardCode.trim()) {
+      try {
+        const gcResult = await validateGiftCardForRedemption({
+          code: giftCardCode,
+          pin: giftCardPin,
+          payableBeforeGiftCard,
+        });
+        appliedGiftCard = gcResult.giftCard;
+        giftCardDiscount = gcResult.applicableAmount;
+      } catch (gcErr) {
+        return res.status(gcErr.statusCode || 400).json({
+          success: false,
+          message: gcErr.message || "Invalid gift card",
+        });
+      }
+    }
+
+    const payableAfterGiftCard = Math.max(
+      0,
+      Math.round((payableBeforeGiftCard - giftCardDiscount) * 100) / 100
+    );
+
+    let walletAmountUsed = 0;
+    if (useWallet && payableAfterGiftCard > 0) {
+      const buyerDoc = await User.findById(req.user.id)
+        .select("walletBalance")
+        .lean();
+      const availWallet = Math.max(0, Number(buyerDoc?.walletBalance || 0));
+      walletAmountUsed =
+        Math.round(Math.min(availWallet, payableAfterGiftCard) * 100) / 100;
+    }
+
+    const totalAmount = Math.max(
+      0,
+      Math.round((payableAfterGiftCard - walletAmountUsed) * 100) / 100
     );
 
     const trackingNumber = await generateUniqueTrackingNumber();
@@ -340,8 +393,15 @@ const createOrder = async (req, res) => {
       },
     ];
 
-    const isPaid = req.body.paymentStatus === "paid";
-    const isCOD = paymentMethod === "COD";
+    const coveredByGiftCard = Boolean(appliedGiftCard && totalAmount === 0 && walletAmountUsed === 0);
+    const coveredByWallet = Boolean(walletAmountUsed > 0 && totalAmount === 0);
+    const isPaid = req.body.paymentStatus === "paid" || coveredByGiftCard || coveredByWallet;
+    const effectivePaymentMethod = coveredByGiftCard
+      ? "GIFTCARD"
+      : coveredByWallet
+      ? "WALLET"
+      : paymentMethod;
+    const isCOD = effectivePaymentMethod === "COD";
 
     const order = await Order.create({
       user: req.user.id,
@@ -360,9 +420,13 @@ const createOrder = async (req, res) => {
       subtotal,
       discount,
       couponDiscount: verifiedCouponDiscount,
+      giftCardCode: appliedGiftCard ? appliedGiftCard.code : "",
+      giftCardDiscount,
+      giftCardId: appliedGiftCard ? appliedGiftCard._id : null,
+      walletAmountUsed,
       deliveryCharge,
       totalAmount,
-      paymentMethod,
+      paymentMethod: effectivePaymentMethod,
       paymentStatus: isPaid ? "paid" : "pending",
       orderStatus: isPaid || isCOD ? "confirmed" : "pending",
       stripePaymentIntentId: req.body.stripePaymentIntentId || "",
@@ -376,6 +440,48 @@ const createOrder = async (req, res) => {
       currentLocation: initialLocation,
       trackingHistory: initialHistory,
     });
+
+    if (appliedGiftCard && giftCardDiscount > 0) {
+      try {
+        await redeemGiftCardAtomically({
+          giftCardId: appliedGiftCard._id,
+          amount: giftCardDiscount,
+          orderId: order._id,
+        });
+      } catch (redeemErr) {
+        await Order.findByIdAndDelete(order._id);
+        return res.status(redeemErr.statusCode || 409).json({
+          success: false,
+          message:
+            redeemErr.message ||
+            "Gift card could not be redeemed. Please try again.",
+        });
+      }
+    }
+
+    if (walletAmountUsed > 0) {
+      try {
+        await debitWalletAtomically({
+          userId: req.user.id,
+          amount: walletAmountUsed,
+          orderId: order._id,
+        });
+      } catch (walletErr) {
+        if (appliedGiftCard && giftCardDiscount > 0) {
+          await refundGiftCardBalance({
+            giftCardId: appliedGiftCard._id,
+            amount: giftCardDiscount,
+            orderId: order._id,
+            note: "Rollback after wallet debit failure",
+          });
+        }
+        await Order.findByIdAndDelete(order._id);
+        return res.status(walletErr.statusCode || 409).json({
+          success: false,
+          message: walletErr.message || "Insufficient wallet balance",
+        });
+      }
+    }
 
     // Increment coupon usedCount and record CouponUsage only after order is successfully created
     if (matchedCoupon) {
@@ -644,10 +750,16 @@ const cancelOrder = async (req, res) => {
       });
     }
 
-    // Handle online Stripe payment refund
+    // Handle online Stripe payment refund (exclude COD, 100% GIFTCARD, and 100% WALLET orders)
     const isStripePaid =
       order.paymentStatus === "paid" &&
-      Boolean(order.stripePaymentIntentId || (order.paymentMethod && order.paymentMethod !== "COD"));
+      Boolean(
+        order.stripePaymentIntentId ||
+          (order.paymentMethod &&
+            order.paymentMethod !== "COD" &&
+            order.paymentMethod !== "GIFTCARD" &&
+            order.paymentMethod !== "WALLET")
+      );
 
     if (isStripePaid) {
       if (!order.stripePaymentIntentId) {
@@ -695,9 +807,43 @@ const cancelOrder = async (req, res) => {
       order.refundedAt = new Date();
       order.refundAmount = Number(order.totalAmount || 0);
       order.paymentStatus = "refunded";
+    } else if (
+      (order.paymentMethod === "GIFTCARD" || order.paymentMethod === "WALLET") &&
+      order.paymentStatus === "paid"
+    ) {
+      order.paymentStatus = "refunded";
+      order.refundedAt = new Date();
+      order.refundAmount =
+        Number(order.giftCardDiscount || 0) + Number(order.walletAmountUsed || 0);
     } else if (order.paymentMethod === "COD") {
       // For COD: Order status = Cancelled, Payment remains pending (unpaid).
       order.paymentStatus = "pending";
+    }
+
+    // Refund any redeemed gift card amount back to the gift card
+    if (order.giftCardId && Number(order.giftCardDiscount || 0) > 0) {
+      try {
+        await refundGiftCardBalance({
+          giftCardId: order.giftCardId,
+          amount: order.giftCardDiscount,
+          orderId: order._id,
+        });
+      } catch (gcRefundErr) {
+        console.error("Failed to refund gift card on cancellation:", gcRefundErr.message);
+      }
+    }
+
+    // Refund any used wallet balance back to the user's Decathlon Wallet
+    if (Number(order.walletAmountUsed || 0) > 0) {
+      try {
+        await creditWallet({
+          userId: order.user?._id || order.user,
+          amount: order.walletAmountUsed,
+          orderId: order._id,
+        });
+      } catch (walletRefundErr) {
+        console.error("Failed to refund wallet on cancellation:", walletRefundErr.message);
+      }
     }
 
     // Restore stock for all products
@@ -980,6 +1126,12 @@ const updateOrderStatus = async (req, res) => {
     }
 
     await order.save();
+
+    if (order.orderStatus === "delivered") {
+      awardOrderLoyaltyPoints(order).catch((ptsErr) =>
+        console.warn("Loyalty points award warning:", ptsErr.message)
+      );
+    }
 
     emitOrderUpdate("order_status_updated", order);
 
@@ -2715,6 +2867,12 @@ const updateOrderTracking = async (req, res) => {
     }
 
     await order.save();
+
+    if (order.orderStatus === "delivered") {
+      awardOrderLoyaltyPoints(order).catch((ptsErr) =>
+        console.warn("Loyalty points award warning:", ptsErr.message)
+      );
+    }
 
     const finalStatus =
       order.trackingHistory && order.trackingHistory.length > 0

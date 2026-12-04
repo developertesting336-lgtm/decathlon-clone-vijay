@@ -2,9 +2,11 @@ import Stripe from "stripe";
 import mongoose from "mongoose";
 import dotenv from "dotenv";
 import Order from "../models/Order.js";
+import User from "../models/User.js";
 import Cart from "../models/cart.js";
 import Coupon from "../models/Coupon.js";
 import { emitOrderUpdate } from "../socket/socketManager.js";
+import { validateGiftCardForRedemption } from "../services/giftCardService.js";
 
 dotenv.config();
 
@@ -20,6 +22,9 @@ const createPaymentIntent = async (req, res) => {
       paymentMethod = "CARD",
       deliveryOption = "standard",
       couponCode,
+      giftCardCode,
+      giftCardPin,
+      useWallet = false,
     } = req.body;
 
     let totalAmount = 0;
@@ -99,7 +104,38 @@ const createPaymentIntent = async (req, res) => {
         }
       }
 
-      totalAmount = Math.max(0, subtotal - couponDiscount + deliveryCharge);
+      const payableBeforeGiftCard = Math.max(
+        0,
+        subtotal - couponDiscount + deliveryCharge,
+      );
+
+      let giftCardDiscount = 0;
+      if (giftCardCode && typeof giftCardCode === "string" && giftCardCode.trim()) {
+        try {
+          const gcResult = await validateGiftCardForRedemption({
+            code: giftCardCode,
+            pin: giftCardPin,
+            payableBeforeGiftCard,
+          });
+          giftCardDiscount = gcResult.applicableAmount;
+        } catch (gcErr) {
+          return res.status(gcErr.statusCode || 400).json({
+            message: gcErr.message || "Invalid gift card",
+          });
+        }
+      }
+
+      const afterGiftCard = Math.max(0, payableBeforeGiftCard - giftCardDiscount);
+      let walletUsed = 0;
+      if (useWallet && afterGiftCard > 0) {
+        const buyerDoc = await User.findById(req.user.id)
+          .select("walletBalance")
+          .lean();
+        const availWallet = Math.max(0, Number(buyerDoc?.walletBalance || 0));
+        walletUsed = Math.min(availWallet, afterGiftCard);
+      }
+
+      totalAmount = Math.max(0, afterGiftCard - walletUsed);
     }
 
     if (!Number.isFinite(totalAmount) || totalAmount <= 0) {

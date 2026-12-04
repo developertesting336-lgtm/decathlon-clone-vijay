@@ -416,6 +416,20 @@ const OrderDetail = () => {
                   <span>- {formatPrice(order.discount)}</span>
                 </div>
               )}
+              {order.giftCardDiscount > 0 && (
+                <div className="price-row discount">
+                  <span>
+                    Gift Card{order.giftCardCode ? ` (${order.giftCardCode})` : ""}
+                  </span>
+                  <span>- {formatPrice(order.giftCardDiscount)}</span>
+                </div>
+              )}
+              {order.walletAmountUsed > 0 && (
+                <div className="price-row discount">
+                  <span>Decathlon Wallet</span>
+                  <span>- {formatPrice(order.walletAmountUsed)}</span>
+                </div>
+              )}
               <div className="price-row total">
                 <strong>Total Amount</strong>
                 <strong className="final-price">

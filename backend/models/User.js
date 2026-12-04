@@ -136,6 +136,30 @@ const userSchema = new mongoose.Schema(
       default: "2 094724 479967",
     },
 
+    walletBalance: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    loyaltyPoints: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    lifetimeLoyaltyPoints: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    loyaltyTier: {
+      type: String,
+      enum: ["Bronze", "Silver", "Gold", "Platinum"],
+      default: "Bronze",
+    },
+
     isPhoneVerified: {
       type: Boolean,
       default: true,
@@ -194,6 +218,21 @@ userSchema.methods.recordLogin = async function () {
   }
   this.lastLoginAt = now;
   return await this.save();
+};
+
+export const calculateLoyaltyTier = (lifetimePoints = 0) => {
+  const pts = Number(lifetimePoints || 0);
+  if (pts >= 5000) return "Platinum";
+  if (pts >= 2000) return "Gold";
+  if (pts >= 500) return "Silver";
+  return "Bronze";
+};
+
+userSchema.methods.recalculateLoyaltyTier = function () {
+  this.loyaltyTier = calculateLoyaltyTier(
+    Math.max(Number(this.lifetimeLoyaltyPoints || 0), Number(this.loyaltyPoints || 0)),
+  );
+  return this.loyaltyTier;
 };
 
 export const calculateUserInactivityDays = (user) => {

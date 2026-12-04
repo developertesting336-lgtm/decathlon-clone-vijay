@@ -506,3 +506,27 @@ test("AuditLog, AdminSession, IP extraction, and device label parsing work clean
   });
   assert.equal(sessionDoc.validateSync(), undefined);
 });
+
+test("User model initializes walletBalance and loyaltyPoints to 0 and rejects negative values", () => {
+  const validUser = new User({ name: "Athlete One", email: "athlete@example.com" });
+  assert.equal(validUser.walletBalance, 0);
+  assert.equal(validUser.loyaltyPoints, 0);
+  assert.equal(validUser.lifetimeLoyaltyPoints, 0);
+  assert.equal(validUser.loyaltyTier, "Bronze");
+  assert.equal(validUser.validateSync(), undefined);
+
+  validUser.lifetimeLoyaltyPoints = 2200;
+  assert.equal(validUser.recalculateLoyaltyTier(), "Gold");
+
+  const negativeWalletUser = new User({
+    name: "Negative Wallet",
+    walletBalance: -10,
+  });
+  assert.ok(negativeWalletUser.validateSync());
+
+  const negativePointsUser = new User({
+    name: "Negative Points",
+    loyaltyPoints: -5,
+  });
+  assert.ok(negativePointsUser.validateSync());
+});

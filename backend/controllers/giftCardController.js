@@ -6,6 +6,7 @@ import GiftCard from "../models/GiftCard.js";
 import User from "../models/User.js";
 import { sendEmail } from "../utils/emailService.js";
 import { isRequestAdmin } from "../middleware/authMiddleware.js";
+import { validateGiftCardForRedemption } from "../services/giftCardService.js";
 
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
@@ -47,6 +48,16 @@ const sanitizeGiftCard = (card) => {
   const obj = typeof card.toObject === "function" ? card.toObject() : { ...card };
   delete obj.pinHash;
   return obj;
+};
+
+const logDevGiftCard = ({ action, code, pin, recipientEmail }) => {
+  if (process.env.NODE_ENV !== "production") {
+    console.log(
+      `[DEV GIFT CARD] ${action} | Code: ${code} | PIN: ${pin}${
+        recipientEmail ? ` | To: ${recipientEmail}` : ""
+      }`,
+    );
+  }
 };
 
 const sendGiftCardEmail = async ({ giftCard, pin }) => {
@@ -170,6 +181,12 @@ export const purchaseGiftCard = async (req, res) => {
     const code = await generateUniqueGiftCardCode();
     const rawPin = generateFourDigitPin();
     const pinHash = await bcrypt.hash(rawPin, 10);
+    logDevGiftCard({
+      action: "Purchased",
+      code,
+      pin: rawPin,
+      recipientEmail: cleanEmail,
+    });
 
     let clientSecret = null;
     let stripePaymentIntentId = "";
@@ -274,6 +291,13 @@ export const confirmGiftCardPayment = async (req, res) => {
     giftCard.paymentStatus = "paid";
     await giftCard.save();
 
+    logDevGiftCard({
+      action: "Confirmed",
+      code: giftCard.code,
+      pin: freshPin,
+      recipientEmail: giftCard.recipientEmail,
+    });
+
     const emailResult = await sendGiftCardEmail({ giftCard, pin: freshPin });
 
     return res.status(200).json({
@@ -339,6 +363,13 @@ export const sendOrResendGiftCard = async (req, res) => {
     giftCard.pinHash = await bcrypt.hash(freshPin, 10);
     await giftCard.save();
 
+    logDevGiftCard({
+      action: "Resent",
+      code: giftCard.code,
+      pin: freshPin,
+      recipientEmail: giftCard.recipientEmail,
+    });
+
     const emailResult = await sendGiftCardEmail({ giftCard, pin: freshPin });
 
     return res.status(200).json({
@@ -374,6 +405,22 @@ export const getMyGiftCards = async (req, res) => {
       .select("-pinHash")
       .sort({ createdAt: -1 })
       .lean();
+
+    const now = new Date();
+    const expiredIds = cards
+      .filter((c) => c.status === "active" && new Date(c.expiresAt) < now)
+      .map((c) => c._id);
+    if (expiredIds.length > 0) {
+      await GiftCard.updateMany(
+        { _id: { $in: expiredIds } },
+        { $set: { status: "expired" } },
+      );
+      cards.forEach((c) => {
+        if (expiredIds.some((id) => String(id) === String(c._id))) {
+          c.status = "expired";
+        }
+      });
+    }
 
     const purchased = cards.filter(
       (c) => c.purchasedBy && String(c.purchasedBy) === String(userId),
@@ -419,7 +466,7 @@ export const checkGiftCardBalance = async (req, res) => {
 
     const pinMatch = await bcrypt.compare(pin, giftCard.pinHash);
     if (!pinMatch) {
-      return res.status(401).json({ message: "Invalid gift card PIN" });
+      return res.status(400).json({ message: "Invalid gift card PIN" });
     }
 
     const isExpired = new Date(giftCard.expiresAt) < new Date();
@@ -427,6 +474,10 @@ export const checkGiftCardBalance = async (req, res) => {
       giftCard.status = "expired";
       await giftCard.save();
     }
+
+    const sortedTransactions = [...(giftCard.transactions || [])]
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .slice(0, 20);
 
     return res.status(200).json({
       valid: giftCard.status === "active" && giftCard.balance > 0,
@@ -437,6 +488,7 @@ export const checkGiftCardBalance = async (req, res) => {
       theme: giftCard.theme,
       expiresAt: giftCard.expiresAt,
       recipientName: giftCard.recipientName,
+      transactions: sortedTransactions,
     });
   } catch (error) {
     console.error("Check Gift Card Balance Error:", error);
@@ -457,6 +509,22 @@ export const getAllGiftCardsAdmin = async (req, res) => {
       .populate("purchasedBy", "name email")
       .sort({ createdAt: -1 })
       .lean();
+
+    const now = new Date();
+    const expiredIds = all
+      .filter((c) => c.status === "active" && new Date(c.expiresAt) < now)
+      .map((c) => c._id);
+    if (expiredIds.length > 0) {
+      await GiftCard.updateMany(
+        { _id: { $in: expiredIds } },
+        { $set: { status: "expired" } },
+      );
+      all.forEach((c) => {
+        if (expiredIds.some((id) => String(id) === String(c._id))) {
+          c.status = "expired";
+        }
+      });
+    }
 
     const stats = {
       total: all.length,
@@ -530,6 +598,12 @@ export const adminCreateGiftCard = async (req, res) => {
     const code = await generateUniqueGiftCardCode();
     const rawPin = generateFourDigitPin();
     const pinHash = await bcrypt.hash(rawPin, 10);
+    logDevGiftCard({
+      action: "Admin Created",
+      code,
+      pin: rawPin,
+      recipientEmail: cleanEmail,
+    });
 
     const giftCard = await GiftCard.create({
       code,
@@ -611,6 +685,224 @@ export const adminUpdateGiftCardStatus = async (req, res) => {
     });
   } catch (error) {
     console.error("Admin Update Gift Card Status Error:", error);
+    return res.status(500).json({ message: error.message });
+  }
+};
+
+/**
+ * POST /api/gift-cards/validate-redemption
+ * Authenticated customer validates gift card code + PIN against current order payable amount.
+ */
+export const validateGiftCardRedemption = async (req, res) => {
+  try {
+    const { code, pin, orderAmount = 0 } = req.body;
+    const { giftCard, applicableAmount, remainingPayable } =
+      await validateGiftCardForRedemption({
+        code,
+        pin,
+        payableBeforeGiftCard: orderAmount,
+      });
+
+    return res.status(200).json({
+      valid: true,
+      code: giftCard.code,
+      balance: giftCard.balance,
+      applicableAmount,
+      remainingPayable,
+      expiresAt: giftCard.expiresAt,
+    });
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({
+      valid: false,
+      message: error.message || "Failed to validate gift card",
+    });
+  }
+};
+
+/**
+ * GET /api/gift-cards/:id/transactions
+ * Returns transaction history for a gift card (purchaser, recipient, or admin).
+ */
+export const getGiftCardTransactions = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const userId = req.user?.id || req.user?._id;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ message: "Gift card not found" });
+    }
+
+    const giftCard = await GiftCard.findById(id).select("-pinHash").lean();
+    if (!giftCard) {
+      return res.status(404).json({ message: "Gift card not found" });
+    }
+
+    const user = userId ? await User.findById(userId).select("email").lean() : null;
+    const isOwner = Boolean(
+      userId && giftCard.purchasedBy && String(giftCard.purchasedBy) === String(userId),
+    );
+    const isRecipient = Boolean(
+      user?.email && giftCard.recipientEmail === user.email.toLowerCase(),
+    );
+
+    if (!isOwner && !isRecipient && !isRequestAdmin(req)) {
+      return res.status(403).json({
+        message: "Not authorized to view transactions for this gift card",
+      });
+    }
+
+    const transactions = [...(giftCard.transactions || [])].sort(
+      (a, b) => new Date(b.createdAt) - new Date(a.createdAt),
+    );
+
+    return res.status(200).json({
+      code: giftCard.code,
+      balance: giftCard.balance,
+      initialBalance: giftCard.initialBalance,
+      status: giftCard.status,
+      expiresAt: giftCard.expiresAt,
+      transactions,
+    });
+  } catch (error) {
+    console.error("Get Gift Card Transactions Error:", error);
+    return res.status(500).json({ message: error.message });
+  }
+};
+
+/**
+ * POST /api/gift-cards/admin/:id/adjust-balance
+ * Admin credits or debits a gift card's balance with an audit transaction note.
+ */
+export const adminAdjustGiftCardBalance = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { action = "credit", amount, note = "" } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ message: "Gift card not found" });
+    }
+    if (!["credit", "debit"].includes(action)) {
+      return res.status(400).json({ message: "action must be 'credit' or 'debit'" });
+    }
+
+    const numericAmount = Math.round(Number(amount || 0) * 100) / 100;
+    if (Number.isNaN(numericAmount) || numericAmount <= 0) {
+      return res.status(400).json({ message: "Amount must be greater than 0" });
+    }
+
+    const giftCard = await GiftCard.findById(id);
+    if (!giftCard) {
+      return res.status(404).json({ message: "Gift card not found" });
+    }
+
+    const currentBal = Number(giftCard.balance || 0);
+    if (action === "debit" && numericAmount > currentBal) {
+      return res.status(400).json({
+        message: `Cannot debit Rs. ${numericAmount}; available balance is Rs. ${currentBal}`,
+      });
+    }
+
+    const nextBalance =
+      action === "credit"
+        ? Math.round((currentBal + numericAmount) * 100) / 100
+        : Math.round((currentBal - numericAmount) * 100) / 100;
+
+    giftCard.balance = nextBalance;
+    if (nextBalance > Number(giftCard.initialBalance || 0)) {
+      giftCard.initialBalance = nextBalance;
+    }
+
+    if (nextBalance <= 0) {
+      giftCard.balance = 0;
+      giftCard.status = "redeemed";
+    } else if (
+      giftCard.status === "redeemed" &&
+      new Date(giftCard.expiresAt) >= new Date()
+    ) {
+      giftCard.status = "active";
+    }
+
+    giftCard.transactions.push({
+      type: action,
+      amount: numericAmount,
+      note:
+        String(note || "").trim() ||
+        (action === "credit" ? "Admin balance top-up" : "Admin balance deduction"),
+    });
+
+    await giftCard.save();
+
+    return res.status(200).json({
+      message: `Gift card balance ${action === "credit" ? "credited" : "debited"} by Rs. ${numericAmount}`,
+      giftCard: sanitizeGiftCard(giftCard),
+    });
+  } catch (error) {
+    console.error("Admin Adjust Gift Card Balance Error:", error);
+    return res.status(500).json({ message: error.message });
+  }
+};
+
+/**
+ * PATCH /api/gift-cards/admin/:id/expiry
+ * Admin updates or extends a gift card's expiry date.
+ */
+export const adminUpdateGiftCardExpiry = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { expiresAt, extendDays } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ message: "Gift card not found" });
+    }
+
+    const giftCard = await GiftCard.findById(id);
+    if (!giftCard) {
+      return res.status(404).json({ message: "Gift card not found" });
+    }
+
+    let nextExpiry = null;
+    if (extendDays !== undefined && extendDays !== null) {
+      const days = Number(extendDays);
+      if (Number.isNaN(days) || days <= 0) {
+        return res.status(400).json({ message: "extendDays must be positive" });
+      }
+      const baseDate =
+        new Date(giftCard.expiresAt) > new Date()
+          ? new Date(giftCard.expiresAt)
+          : new Date();
+      baseDate.setDate(baseDate.getDate() + days);
+      nextExpiry = baseDate;
+    } else if (expiresAt) {
+      const parsed = new Date(expiresAt);
+      if (Number.isNaN(parsed.getTime())) {
+        return res.status(400).json({ message: "Invalid expiresAt date" });
+      }
+      nextExpiry = parsed;
+    } else {
+      return res.status(400).json({
+        message: "Provide either expiresAt or extendDays",
+      });
+    }
+
+    giftCard.expiresAt = nextExpiry;
+    if (
+      giftCard.status === "expired" &&
+      nextExpiry >= new Date() &&
+      Number(giftCard.balance || 0) > 0
+    ) {
+      giftCard.status = "active";
+    } else if (giftCard.status === "active" && nextExpiry < new Date()) {
+      giftCard.status = "expired";
+    }
+
+    await giftCard.save();
+
+    return res.status(200).json({
+      message: "Gift card expiry updated",
+      giftCard: sanitizeGiftCard(giftCard),
+    });
+  } catch (error) {
+    console.error("Admin Update Gift Card Expiry Error:", error);
     return res.status(500).json({ message: error.message });
   }
 };
