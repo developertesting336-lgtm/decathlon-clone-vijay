@@ -45,10 +45,10 @@ const getAuthConfig = () => {
   const token = localStorage.getItem("token");
   return token
     ? {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      }
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
     : {};
 };
 
@@ -136,7 +136,7 @@ const Profile = () => {
         const parsed = JSON.parse(stored);
         parsed.communicationPreferences = newPrefs;
         localStorage.setItem("user", JSON.stringify(parsed));
-      } catch (e) {}
+      } catch (e) { }
     }
     const token = localStorage.getItem("token");
     if (token) {
@@ -1639,6 +1639,7 @@ const ShortcutCard = ({ icon, title, description, full = false }) => {
       </div>
     </div>
   );
+
 };
 
 export default Profile;

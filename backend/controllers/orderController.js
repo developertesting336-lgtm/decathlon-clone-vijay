@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import Stripe from "stripe";
 import Order from "../models/Order.js";
 import User from "../models/User.js";
+import WalletTransaction from "../models/WalletTransaction.js";
 import Cart from "../models/cart.js";
 import Product from "../models/Product.js";
 import Address from "../models/Address.js";
@@ -37,10 +38,110 @@ import {
   debitWalletAtomically,
   creditWallet,
 } from "../services/loyaltyService.js";
+import { calculateCheckoutTotals } from "../services/checkoutPricingService.js";
 
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY)
   : null;
+
+const refundUsedWalletAndGiftCardOnReturn = async (order) => {
+  const userId = order.user?._id || order.user;
+  const shortId = order._id.toString().slice(-8).toUpperCase();
+
+  if (order.giftCardId && Number(order.giftCardDiscount || 0) > 0) {
+    try {
+      await refundGiftCardBalance({
+        giftCardId: order.giftCardId,
+        amount: order.giftCardDiscount,
+        orderId: order._id,
+      });
+    } catch (gcErr) {
+      console.error("Failed to refund gift card on return:", gcErr.message);
+    }
+  }
+
+  if (Number(order.walletAmountUsed || 0) > 0 && userId) {
+    try {
+      const alreadyRefundedWallet = await WalletTransaction.exists({
+        user: userId,
+        orderId: order._id,
+        category: "wallet",
+        type: "credit",
+      });
+      if (!alreadyRefundedWallet) {
+        await creditWallet({
+          userId,
+          amount: order.walletAmountUsed,
+          orderId: order._id,
+          description: `Wallet amount refunded from returned order #${shortId}`,
+        });
+      }
+    } catch (walletErr) {
+      console.error("Failed to refund wallet amount on return:", walletErr.message);
+    }
+  }
+};
+
+const creditCodReturnToWallet = async ({
+  order,
+  refundAmount,
+  adminNote = "",
+}) => {
+  const userId = order.user?._id || order.user;
+  const shortId = order._id.toString().slice(-8).toUpperCase();
+  const totalWalletRefund =
+    order.paymentMethod === "WALLET"
+      ? Math.round(Number(refundAmount || order.walletAmountUsed || 0) * 100) / 100
+      : Math.round((Number(refundAmount || 0) + Number(order.walletAmountUsed || 0)) * 100) / 100;
+
+  const alreadyCredited = await WalletTransaction.exists({
+    user: userId,
+    orderId: order._id,
+    category: "wallet",
+    type: "credit",
+    description: { $regex: /COD return/i },
+  });
+
+  if (!alreadyCredited && totalWalletRefund > 0) {
+    await creditWallet({
+      userId,
+      amount: totalWalletRefund,
+      orderId: order._id,
+      description: `Instant wallet refund for COD return #${shortId}`,
+    });
+  }
+
+  if (order.giftCardId && Number(order.giftCardDiscount || 0) > 0) {
+    try {
+      await refundGiftCardBalance({
+        giftCardId: order.giftCardId,
+        amount: order.giftCardDiscount,
+        orderId: order._id,
+      });
+    } catch (gcErr) {
+      console.error("Failed to refund gift card on COD return:", gcErr.message);
+    }
+  }
+
+  order.returnStatus = "REFUNDED";
+  order.returnRequest.status = "REFUNDED";
+  order.returnRequest.refundMethod = "WALLET";
+  order.returnRequest.refundAmount = refundAmount;
+  order.returnRequest.processedAt = new Date();
+  if (adminNote) {
+    order.returnRequest.adminNote = adminNote;
+  } else if (!order.returnRequest.adminNote) {
+    order.returnRequest.adminNote =
+      "Instant wallet refund credited to Decathlon Wallet.";
+  }
+
+  order.refundedAt = new Date();
+  order.refundAmount = refundAmount;
+  order.paymentStatus = "refunded";
+  order.orderStatus = "returned";
+
+  return { alreadyCredited, shortId };
+};
 
 const TRACKING_FLOW = [
   "ORDER_PLACED",
@@ -101,6 +202,19 @@ const createOrder = async (req, res) => {
       useWallet = false,
     } = req.body;
 
+    if (req.body.stripePaymentIntentId) {
+      const existingOrder = await Order.findOne({
+        stripePaymentIntentId: req.body.stripePaymentIntentId,
+        user: req.user.id,
+      });
+      if (existingOrder) {
+        return res.status(200).json({
+          message: "Order already created for this payment",
+          order: existingOrder,
+        });
+      }
+    }
+
     if (!addressId) {
       return res.status(400).json({
         message: "Address ID is required",
@@ -128,418 +242,310 @@ const createOrder = async (req, res) => {
       });
     }
 
-    const orderItems = [];
-    let subtotal = 0;
-
-    for (const item of cart.items) {
-      const product = item.product;
-
-      if (!product) {
-        return res.status(404).json({
-          message: "Product not found",
-        });
-      }
-
-      if (!product.isActive) {
-        return res.status(400).json({
-          message: `${product.name} is currently unavailable`,
-        });
-      }
-
-      if (item.quantity > product.stock) {
-        return res.status(400).json({
-          message: `${product.name} has only ${product.stock} items available`,
-        });
-      }
-
-      const finalPrice =
-        product.discountPrice > 0 ? product.discountPrice : product.price;
-
-      const itemTotal = finalPrice * item.quantity;
-
-      subtotal += itemTotal;
-
-      orderItems.push({
-        product: product._id,
-        name: product.name,
-        image: product.images?.[0] || "",
-        price: finalPrice,
-        quantity: item.quantity,
-        size: item.size || "",
-        color: item.color || "",
-      });
-    }
-
-    let deliveryCharge = 0;
-
-    if (deliveryOption === "standard") {
-      deliveryCharge = subtotal >= 999 ? 0 : 49;
-    } else if (deliveryOption === "pickup") {
-      deliveryCharge = 0;
-    } else {
-      return res.status(400).json({
-        message: "Invalid delivery option",
-      });
-    }
-
-    // Reject multiple coupon codes / stacking (Step 13.3)
-    if (Array.isArray(req.body.couponCodes) && req.body.couponCodes.length > 1) {
-      return res.status(400).json({
-        success: false,
-        message: "Only one coupon can be applied to an order",
-      });
-    }
-    if (typeof couponCode === "string" && couponCode.includes(",")) {
-      return res.status(400).json({
-        success: false,
-        message: "Only one coupon can be applied to an order",
-      });
-    }
-
-    let verifiedCouponDiscount = 0;
-    let normalizedCouponCode = "";
-    let matchedCoupon = null;
-
-    if (couponCode && typeof couponCode === "string" && couponCode.trim()) {
-      normalizedCouponCode = couponCode.trim().toUpperCase();
-      matchedCoupon = await Coupon.findOne({ code: normalizedCouponCode });
-
-      if (!matchedCoupon) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid coupon code",
-        });
-      }
-
-      if (!matchedCoupon.isActive) {
-        return res.status(400).json({
-          success: false,
-          message: "Coupon is inactive",
-        });
-      }
-
-      const now = new Date();
-      if (new Date(matchedCoupon.expiryDate) < now) {
-        return res.status(400).json({
-          success: false,
-          message: "Coupon has expired",
-        });
-      }
-
-      const usageLimit = Number(matchedCoupon.usageLimit) || 0;
-      const usedCount = Number(matchedCoupon.usedCount) || 0;
-      if (usageLimit > 0 && usedCount >= usageLimit) {
-        return res.status(400).json({
-          success: false,
-          message: "Coupon usage limit reached",
-        });
-      }
-
-      // Check distribution type & eligibility rules (Step 1 - Step 7)
-      const currentUserId = req.user?.id || req.user?._id;
-      const eligibilityCheck = await isUserEligibleForCoupon({
-        coupon: matchedCoupon,
-        userId: currentUserId,
-        cartItems: cart.items,
-      });
-
-      if (!eligibilityCheck.eligible) {
-        return res.status(400).json({
-          success: false,
-          message: eligibilityCheck.reason || "You are not eligible to use this coupon",
-        });
-      }
-
-      // Check per-user usage limit (Step 8.2)
-      if (currentUserId) {
-        const perUserLimit = Number(matchedCoupon.perUserLimit) || 1;
-        const userUsageCount = await CouponUsage.countDocuments({
-          couponId: matchedCoupon._id,
-          userId: currentUserId,
-        });
-
-        if (userUsageCount >= perUserLimit) {
-          return res.status(400).json({
+        let pricing;
+        try {
+          pricing = await calculateCheckoutTotals({
+            userId: req.user.id,
+            cartItems: cart.items,
+            deliveryOption,
+            couponCode,
+            couponCodes: req.body.couponCodes,
+            giftCardCode,
+            giftCardPin,
+            skipGiftCardPinCheck: Boolean(req.body._skipGiftCardPinCheck),
+            useWallet,
+          });
+        } catch (pricingErr) {
+          return res.status(pricingErr.statusCode || 400).json({
             success: false,
-            message: "You have already used this coupon the maximum number of times",
+            message: pricingErr.message || "Checkout validation failed",
           });
         }
-      }
 
-      // Calculate eligible subtotal for category/product based coupons (Step 7.3 & Step 7.6)
-      const { eligibleSubtotal, hasEligibleItems } = await calculateCartEligibleSubtotal({
-        coupon: matchedCoupon,
-        cartItems: cart.items,
-        fallbackCartTotal: subtotal,
-      });
+        const {
+          orderItems,
+          subtotal,
+          deliveryCharge,
+          discount,
+          verifiedCouponDiscount,
+          normalizedCouponCode,
+          matchedCoupon,
+          giftCardDiscount,
+          appliedGiftCard,
+          walletAmountUsed,
+          totalAmount,
+        } = pricing;
 
-      if (
-        (matchedCoupon.distributionType === "category_based" || matchedCoupon.distributionType === "product_based") &&
-        (!hasEligibleItems || eligibleSubtotal <= 0)
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "You are not eligible to use this coupon",
-        });
-      }
-
-      const minOrderValue = Number(matchedCoupon.minimumOrderValue) || 0;
-      const comparisonSubtotal =
-        matchedCoupon.distributionType === "category_based" || matchedCoupon.distributionType === "product_based"
-          ? eligibleSubtotal
-          : subtotal;
-
-      if (comparisonSubtotal < minOrderValue) {
-        return res.status(400).json({
-          success: false,
-          message: "Minimum order value not reached",
-        });
-      }
-
-      const baseSubtotal =
-        matchedCoupon.distributionType === "category_based" || matchedCoupon.distributionType === "product_based"
-          ? eligibleSubtotal
-          : subtotal;
-
-      if (matchedCoupon.discountType === "flat") {
-        verifiedCouponDiscount = Number(matchedCoupon.discountValue);
-      } else if (matchedCoupon.discountType === "percentage") {
-        verifiedCouponDiscount =
-          (baseSubtotal * Number(matchedCoupon.discountValue)) / 100;
-        const maxDiscount = Number(matchedCoupon.maximumDiscount);
-        if (
-          matchedCoupon.maximumDiscount !== null &&
-          matchedCoupon.maximumDiscount !== undefined &&
-          !isNaN(maxDiscount) &&
-          maxDiscount > 0
+              // Verify Stripe PaymentIntent amount & status if an online Stripe paymentIntentId was supplied
+              if (
+                req.body.stripePaymentIntentId &&
+                !req.body._skipGiftCardPinCheck &&
+                stripe &&
+                totalAmount > 0
+              ) {
+                try {
+                  const pi = await stripe.paymentIntents.retrieve(
+                    req.body.stripePaymentIntentId,
+                  );
+                  if (!pi || pi.status !== "succeeded") {
+                    return res.status(400).json({
+                      success: false,
+                      message: "Stripe payment has not succeeded",
+                    });
+                  }
+                  if (pi.currency !== "inr") {
+                    return res.status(400).json({
+                      success: false,
+                      message: "Payment currency mismatch",
+                    });
+                  }
+                  if (
+          pi.metadata?.userId &&
+                      String(pi.metadata.userId) !== String(req.user.id)
         ) {
-          if (verifiedCouponDiscount > maxDiscount) {
-            verifiedCouponDiscount = maxDiscount;
-          }
-        }
-      }
-
-      if (verifiedCouponDiscount > baseSubtotal) {
-        verifiedCouponDiscount = baseSubtotal;
-      }
-      if (verifiedCouponDiscount > subtotal) {
-        verifiedCouponDiscount = subtotal;
-      }
-
-      verifiedCouponDiscount = Math.round(verifiedCouponDiscount * 100) / 100;
-    }
-
-    const discount = verifiedCouponDiscount;
-    const payableBeforeGiftCard = Math.max(
-      0,
-      Math.round((subtotal - discount + deliveryCharge) * 100) / 100
-    );
-
-    let giftCardDiscount = 0;
-    let appliedGiftCard = null;
-    if (giftCardCode && typeof giftCardCode === "string" && giftCardCode.trim()) {
-      try {
-        const gcResult = await validateGiftCardForRedemption({
-          code: giftCardCode,
-          pin: giftCardPin,
-          payableBeforeGiftCard,
-        });
-        appliedGiftCard = gcResult.giftCard;
-        giftCardDiscount = gcResult.applicableAmount;
-      } catch (gcErr) {
-        return res.status(gcErr.statusCode || 400).json({
-          success: false,
-          message: gcErr.message || "Invalid gift card",
-        });
-      }
-    }
-
-    const payableAfterGiftCard = Math.max(
-      0,
-      Math.round((payableBeforeGiftCard - giftCardDiscount) * 100) / 100
-    );
-
-    let walletAmountUsed = 0;
-    if (useWallet && payableAfterGiftCard > 0) {
-      const buyerDoc = await User.findById(req.user.id)
-        .select("walletBalance")
-        .lean();
-      const availWallet = Math.max(0, Number(buyerDoc?.walletBalance || 0));
-      walletAmountUsed =
-        Math.round(Math.min(availWallet, payableAfterGiftCard) * 100) / 100;
-    }
-
-    const totalAmount = Math.max(
-      0,
-      Math.round((payableAfterGiftCard - walletAmountUsed) * 100) / 100
-    );
-
-    const trackingNumber = await generateUniqueTrackingNumber();
-    const demoDeliveryDate = new Date();
-    demoDeliveryDate.setDate(demoDeliveryDate.getDate() + 5);
-
-    const initialLocation = {
-      city: "Central Fulfillment Hub, Bengaluru",
-      latitude: 12.9716,
-      longitude: 77.5946,
-    };
-
-    const initialHistory = [
-      {
-        status: "ORDER_PLACED",
-        location: "Order Processing",
-        description: "Order placed successfully",
-        timestamp: new Date(),
-      },
-    ];
-
-    const coveredByGiftCard = Boolean(appliedGiftCard && totalAmount === 0 && walletAmountUsed === 0);
-    const coveredByWallet = Boolean(walletAmountUsed > 0 && totalAmount === 0);
-    const isPaid = req.body.paymentStatus === "paid" || coveredByGiftCard || coveredByWallet;
-    const effectivePaymentMethod = coveredByGiftCard
-      ? "GIFTCARD"
-      : coveredByWallet
-      ? "WALLET"
-      : paymentMethod;
-    const isCOD = effectivePaymentMethod === "COD";
-
-    const order = await Order.create({
-      user: req.user.id,
-      orderItems,
-      shippingAddress: {
-        firstName: address.firstName,
-        lastName: address.lastName,
-        mobile: address.mobile,
-        houseBuilding: address.houseBuilding,
-        streetLocality: address.streetLocality,
-        landmark: address.landmark,
-        pincode: address.pincode,
-        cityState: address.cityState,
-        addressType: address.addressType,
-      },
-      subtotal,
-      discount,
-      couponDiscount: verifiedCouponDiscount,
-      giftCardCode: appliedGiftCard ? appliedGiftCard.code : "",
-      giftCardDiscount,
-      giftCardId: appliedGiftCard ? appliedGiftCard._id : null,
-      walletAmountUsed,
-      deliveryCharge,
-      totalAmount,
-      paymentMethod: effectivePaymentMethod,
-      paymentStatus: isPaid ? "paid" : "pending",
-      orderStatus: isPaid || isCOD ? "confirmed" : "pending",
-      stripePaymentIntentId: req.body.stripePaymentIntentId || "",
-      paidAt: isPaid ? new Date() : undefined,
-      paymentReceivedAt: isPaid ? new Date() : undefined,
-      couponCode: normalizedCouponCode,
-      deliveryOption,
-      trackingNumber,
-      carrier: "Decathlon Demo Logistics",
-      estimatedDeliveryDate: demoDeliveryDate,
-      currentLocation: initialLocation,
-      trackingHistory: initialHistory,
-    });
-
-    if (appliedGiftCard && giftCardDiscount > 0) {
-      try {
-        await redeemGiftCardAtomically({
-          giftCardId: appliedGiftCard._id,
-          amount: giftCardDiscount,
-          orderId: order._id,
-        });
-      } catch (redeemErr) {
-        await Order.findByIdAndDelete(order._id);
-        return res.status(redeemErr.statusCode || 409).json({
-          success: false,
-          message:
-            redeemErr.message ||
-            "Gift card could not be redeemed. Please try again.",
-        });
-      }
-    }
-
-    if (walletAmountUsed > 0) {
-      try {
-        await debitWalletAtomically({
-          userId: req.user.id,
-          amount: walletAmountUsed,
-          orderId: order._id,
-        });
-      } catch (walletErr) {
-        if (appliedGiftCard && giftCardDiscount > 0) {
-          await refundGiftCardBalance({
-            giftCardId: appliedGiftCard._id,
-            amount: giftCardDiscount,
-            orderId: order._id,
-            note: "Rollback after wallet debit failure",
-          });
-        }
-        await Order.findByIdAndDelete(order._id);
-        return res.status(walletErr.statusCode || 409).json({
-          success: false,
-          message: walletErr.message || "Insufficient wallet balance",
-        });
-      }
-    }
-
-    // Increment coupon usedCount and record CouponUsage only after order is successfully created
-    if (matchedCoupon) {
-      await Coupon.findByIdAndUpdate(matchedCoupon._id, {
-        $inc: { usedCount: 1 },
-      });
-      try {
-        await CouponUsage.create({
-          couponId: matchedCoupon._id,
-          userId: req.user.id,
-          orderId: order._id,
-          usedAt: new Date(),
-        });
-      } catch (usageErr) {
-        console.error("Failed to record CouponUsage:", usageErr.message);
-      }
-    }
-
-    for (const item of cart.items) {
-      await Product.findByIdAndUpdate(item.product._id, {
-        $inc: {
-          stock: -item.quantity,
-        },
+  return res.status(403).json({
+    success: false,
+    message: "PaymentIntent does not belong to this user",
+  });
+}
+      const expectedPaise = Math.round(totalAmount * 100);
+      if(Number(pi.amount) !== expectedPaise) {
+      return res.status(409).json({
+        success: false,
+        message:
+          "Checkout amount mismatch: cart items or discounts changed after payment was initiated.",
       });
     }
-
-    cart.items = [];
-    await cart.save();
-
-    emitOrderUpdate("order_created", order);
-
-    const shortId = order._id.toString().slice(-8).toUpperCase();
-    sendAdminNotification({
-      title: "New Order Received",
-      body: `New order #${shortId} received for ₹${order.totalAmount}.`,
-      type: "ORDER",
-      url: "/orders",
-      orderId: order._id,
-    });
-
-    // Check low stock for ordered items
-    for (const item of orderItems) {
-      if (item.product) {
-        checkAndNotifyLowStock(item.product);
-      }
-    }
-
-    return res.status(201).json({
-      message: "Order created successfully",
-      order,
-    });
-  } catch (error) {
-    console.error("Create Order Error:", error);
-
-    return res.status(500).json({
-      message: error.message,
+  } catch (piErr) {
+    return res.status(400).json({
+      success: false,
+      message: piErr.message || "Failed to verify Stripe PaymentIntent",
     });
   }
+}
+
+const trackingNumber = await generateUniqueTrackingNumber();
+const demoDeliveryDate = new Date();
+demoDeliveryDate.setDate(demoDeliveryDate.getDate() + 5);
+
+const initialLocation = {
+  city: "Central Fulfillment Hub, Bengaluru",
+  latitude: 12.9716,
+  longitude: 77.5946,
+};
+
+const initialHistory = [
+  {
+    status: "ORDER_PLACED",
+    location: "Order Processing",
+    description: "Order placed successfully",
+    timestamp: new Date(),
+  },
+];
+
+const coveredByGiftCard = Boolean(appliedGiftCard && totalAmount === 0 && walletAmountUsed === 0);
+const coveredByWallet = Boolean(walletAmountUsed > 0 && totalAmount === 0);
+const isPaid = req.body.paymentStatus === "paid" || coveredByGiftCard || coveredByWallet;
+const effectivePaymentMethod = coveredByGiftCard
+  ? "GIFTCARD"
+  : coveredByWallet
+    ? "WALLET"
+    : paymentMethod;
+const isCOD = effectivePaymentMethod === "COD";
+
+const order = await Order.create({
+  user: req.user.id,
+  orderItems,
+  shippingAddress: {
+    firstName: address.firstName,
+    lastName: address.lastName,
+    mobile: address.mobile,
+    houseBuilding: address.houseBuilding,
+    streetLocality: address.streetLocality,
+    landmark: address.landmark,
+    pincode: address.pincode,
+    cityState: address.cityState,
+    addressType: address.addressType,
+  },
+  subtotal,
+  discount,
+  couponDiscount: verifiedCouponDiscount,
+  giftCardCode: appliedGiftCard ? appliedGiftCard.code : "",
+  giftCardDiscount,
+  giftCardId: appliedGiftCard ? appliedGiftCard._id : null,
+  walletAmountUsed,
+  deliveryCharge,
+  totalAmount,
+  paymentMethod: effectivePaymentMethod,
+  paymentStatus: isPaid ? "paid" : "pending",
+  orderStatus: isPaid || isCOD ? "confirmed" : "pending",
+  stripePaymentIntentId: req.body.stripePaymentIntentId || "",
+  paidAt: isPaid ? new Date() : undefined,
+  paymentReceivedAt: isPaid ? new Date() : undefined,
+  couponCode: normalizedCouponCode,
+  deliveryOption,
+  trackingNumber,
+  carrier: "Decathlon Demo Logistics",
+  estimatedDeliveryDate: demoDeliveryDate,
+  currentLocation: initialLocation,
+  trackingHistory: initialHistory,
+});
+
+if (appliedGiftCard && giftCardDiscount > 0) {
+  try {
+    await redeemGiftCardAtomically({
+      giftCardId: appliedGiftCard._id,
+      amount: giftCardDiscount,
+      orderId: order._id,
+    });
+  } catch (redeemErr) {
+    await Order.findByIdAndDelete(order._id);
+    return res.status(redeemErr.statusCode || 409).json({
+      success: false,
+      message:
+        redeemErr.message ||
+        "Gift card could not be redeemed. Please try again.",
+    });
+  }
+}
+
+if (walletAmountUsed > 0) {
+  try {
+    await debitWalletAtomically({
+      userId: req.user.id,
+      amount: walletAmountUsed,
+      orderId: order._id,
+    });
+  } catch (walletErr) {
+    if (appliedGiftCard && giftCardDiscount > 0) {
+      await refundGiftCardBalance({
+        giftCardId: appliedGiftCard._id,
+        amount: giftCardDiscount,
+        orderId: order._id,
+        note: "Rollback after wallet debit failure",
+      });
+    }
+    await Order.findByIdAndDelete(order._id);
+    return res.status(walletErr.statusCode || 409).json({
+      success: false,
+      message: walletErr.message || "Insufficient wallet balance",
+    });
+  }
+}
+
+// Increment coupon usedCount and record CouponUsage only after order is successfully created
+if (matchedCoupon) {
+  await Coupon.findByIdAndUpdate(matchedCoupon._id, {
+    $inc: { usedCount: 1 },
+  });
+  try {
+    await CouponUsage.create({
+      couponId: matchedCoupon._id,
+      userId: req.user.id,
+      orderId: order._id,
+      usedAt: new Date(),
+    });
+  } catch (usageErr) {
+    console.error("Failed to record CouponUsage:", usageErr.message);
+  }
+}
+
+for (const item of cart.items) {
+  await Product.findByIdAndUpdate(item.product._id, {
+    $inc: {
+      stock: -item.quantity,
+    },
+  });
+}
+
+cart.items = [];
+await cart.save();
+
+emitOrderUpdate("order_created", order);
+
+const shortId = order._id.toString().slice(-8).toUpperCase();
+sendAdminNotification({
+  title: "New Order Received",
+  body: `New order #${shortId} received for ₹${order.totalAmount}.`,
+  type: "ORDER",
+  url: "/orders",
+  orderId: order._id,
+});
+
+// Check low stock for ordered items
+for (const item of orderItems) {
+  if (item.product) {
+    checkAndNotifyLowStock(item.product);
+  }
+}
+
+return res.status(201).json({
+  message: "Order created successfully",
+  order,
+});
+  } catch (error) {
+  console.error("Create Order Error:", error);
+
+  return res.status(500).json({
+    message: error.message,
+  });
+}
+};
+
+const createOrderFromStripePaymentIntent = async (paymentIntent) => {
+  const userId = paymentIntent?.metadata?.userId;
+  const addressId = paymentIntent?.metadata?.addressId;
+  if (!paymentIntent?.id || !userId || !addressId) {
+    return null;
+  }
+
+  const existing = await Order.findOne({
+    stripePaymentIntentId: paymentIntent.id,
+  });
+  if (existing) {
+    return existing;
+  }
+
+  let captured = { status: 500, data: null };
+  const fakeRes = {
+    status(code) {
+      captured.status = code;
+      return {
+        json(payload) {
+          captured.data = payload;
+          return payload;
+        },
+      };
+    },
+  };
+
+  await createOrder(
+    {
+      user: { id: userId },
+      body: {
+        addressId,
+        paymentMethod: paymentIntent.metadata?.paymentMethod || "CARD",
+        deliveryOption: paymentIntent.metadata?.deliveryOption || "standard",
+        couponCode: paymentIntent.metadata?.couponCode || "",
+        giftCardCode: paymentIntent.metadata?.giftCardCode || "",
+        useWallet: paymentIntent.metadata?.useWallet === "true",
+        paymentStatus: "paid",
+        stripePaymentIntentId: paymentIntent.id,
+        _skipGiftCardPinCheck: true,
+      },
+    },
+    fakeRes,
+  );
+
+  if (captured.status >= 200 && captured.status < 300 && captured.data?.order) {
+    return captured.data.order;
+  }
+
+  console.warn(
+    `Webhook auto-create order skipped/failed for PI ${paymentIntent.id}:`,
+    captured.data?.message || captured.status,
+  );
+  return null;
 };
 
 const confirmCODOrder = async (req, res) => {
@@ -750,15 +756,13 @@ const cancelOrder = async (req, res) => {
       });
     }
 
-    // Handle online Stripe payment refund (exclude COD, 100% GIFTCARD, and 100% WALLET orders)
+    // Handle online Stripe payment refund (exclude COD, 100% GIFTCARD, 100% WALLET, and non-Stripe NETBANKING/PAYLATER)
     const isStripePaid =
       order.paymentStatus === "paid" &&
       Boolean(
         order.stripePaymentIntentId ||
-          (order.paymentMethod &&
-            order.paymentMethod !== "COD" &&
-            order.paymentMethod !== "GIFTCARD" &&
-            order.paymentMethod !== "WALLET")
+        (order.paymentMethod &&
+          ["CARD", "UPI"].includes(order.paymentMethod.toUpperCase()))
       );
 
     if (isStripePaid) {
@@ -790,9 +794,8 @@ const cancelOrder = async (req, res) => {
       } catch (stripeErr) {
         console.error("Stripe Cancellation Refund Error:", stripeErr);
         return res.status(400).json({
-          message: `Stripe refund failed: ${
-            stripeErr.message || "Failed to process cancellation refund"
-          }`,
+          message: `Stripe refund failed: ${stripeErr.message || "Failed to process cancellation refund"
+            }`,
         });
       }
 
@@ -808,13 +811,34 @@ const cancelOrder = async (req, res) => {
       order.refundAmount = Number(order.totalAmount || 0);
       order.paymentStatus = "refunded";
     } else if (
-      (order.paymentMethod === "GIFTCARD" || order.paymentMethod === "WALLET") &&
+      (order.paymentMethod === "GIFTCARD" ||
+        order.paymentMethod === "WALLET" ||
+        order.paymentMethod === "NETBANKING" ||
+        order.paymentMethod === "PAYLATER") &&
       order.paymentStatus === "paid"
     ) {
       order.paymentStatus = "refunded";
       order.refundedAt = new Date();
-      order.refundAmount =
-        Number(order.giftCardDiscount || 0) + Number(order.walletAmountUsed || 0);
+      if (order.paymentMethod === "NETBANKING" || order.paymentMethod === "PAYLATER") {
+        const cashPaid = Number(order.totalAmount || 0);
+        order.refundAmount = cashPaid + Number(order.walletAmountUsed || 0) + Number(order.giftCardDiscount || 0);
+        if (cashPaid > 0) {
+          try {
+            const shortId = order._id.toString().slice(-8).toUpperCase();
+            await creditWallet({
+              userId: order.user?._id || order.user,
+              amount: cashPaid,
+              orderId: order._id,
+              description: `Refunded ${order.paymentMethod} cancelled order #${shortId} to Wallet`,
+            });
+          } catch (walletErr) {
+            console.error("Failed to refund Netbanking/PayLater to wallet on cancellation:", walletErr.message);
+          }
+        }
+      } else {
+        order.refundAmount =
+          Number(order.giftCardDiscount || 0) + Number(order.walletAmountUsed || 0);
+      }
     } else if (order.paymentMethod === "COD") {
       // For COD: Order status = Cancelled, Payment remains pending (unpaid).
       order.paymentStatus = "pending";
@@ -940,13 +964,11 @@ const cancelOrder = async (req, res) => {
           .toString()
           .slice(-8)
           .toUpperCase()} has been cancelled`,
-        text: `Hello ${
-          order.user.name || "Customer"
-        },\n\nYour order #${order._id} has been cancelled successfully.\n${
-          order.paymentStatus === "refunded"
+        text: `Hello ${order.user.name || "Customer"
+          },\n\nYour order #${order._id} has been cancelled successfully.\n${order.paymentStatus === "refunded"
             ? `A full refund of ₹${order.totalAmount} has been initiated to your original payment method (Refund ID: ${order.stripeRefundId}).`
             : "For Cash on Delivery orders, no payment was charged."
-        }\n\nThank you,\nDecathlon Team`,
+          }\n\nThank you,\nDecathlon Team`,
       }).catch((mailErr) => {
         console.error("Cancellation email error:", mailErr.message);
       });
@@ -1340,7 +1362,7 @@ const updatePaymentStatus = async (req, res) => {
 const requestOrderReturn = async (req, res) => {
   try {
     const { id } = req.params;
-    const { items, reason, details } = req.body;
+    const { items, reason, details, refundMethod, payoutDetails } = req.body;
 
     // Securely find order belonging to authenticated user first
     const order = await Order.findOne({
@@ -1472,6 +1494,82 @@ const requestOrderReturn = async (req, res) => {
       });
     }
 
+    const maxCashRefundable = Number(order.totalAmount || 0);
+    if (maxCashRefundable > 0 && calculatedRefundAmount > maxCashRefundable) {
+      calculatedRefundAmount = maxCashRefundable;
+    }
+
+    const chosenCodRefundMethod =
+      order.paymentMethod === "WALLET" || refundMethod === "WALLET"
+        ? "WALLET"
+        : order.paymentMethod === "COD"
+          ? refundMethod === "COD_MANUAL"
+            ? "COD_MANUAL"
+            : "WALLET"
+          : "STRIPE";
+
+    let sanitizedPayoutDetails = {
+      method: "",
+      upiId: "",
+      accountHolderName: "",
+      accountNumber: "",
+      ifscCode: "",
+    };
+
+    if (chosenCodRefundMethod === "COD_MANUAL") {
+      const pMethod = String(payoutDetails?.method || "CASH")
+        .trim()
+        .toUpperCase();
+      if (pMethod === "UPI") {
+        const upiId = String(payoutDetails?.upiId || "").trim();
+        if (!/^[\w.-]+@[\w.-]+$/.test(upiId)) {
+          return res.status(400).json({
+            message: "Please enter a valid UPI ID (e.g. name@okhdfcbank)",
+          });
+        }
+        sanitizedPayoutDetails = {
+          method: "UPI",
+          upiId,
+          accountHolderName: "",
+          accountNumber: "",
+          ifscCode: "",
+        };
+      } else if (pMethod === "BANK") {
+        const accountHolderName = String(
+          payoutDetails?.accountHolderName || "",
+        ).trim();
+        const accountNumber = String(payoutDetails?.accountNumber || "").trim();
+        const ifscCode = String(payoutDetails?.ifscCode || "")
+          .trim()
+          .toUpperCase();
+
+        if (!accountHolderName) {
+          return res.status(400).json({
+            message: "Account holder name is required for bank transfer",
+          });
+        }
+        if (!/^\d{6,20}$/.test(accountNumber)) {
+          return res.status(400).json({
+            message: "Please enter a valid bank account number (6-20 digits)",
+          });
+        }
+        if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscCode)) {
+          return res.status(400).json({
+            message: "Please enter a valid 11-character IFSC code (e.g. HDFC0001234)",
+          });
+        }
+        sanitizedPayoutDetails = {
+          method: "BANK",
+          upiId: "",
+          accountHolderName,
+          accountNumber,
+          ifscCode,
+        };
+      } else {
+        sanitizedPayoutDetails.method = "CASH";
+      }
+    }
+
     // Save return request
     order.returnStatus = "REQUESTED";
     order.returnRequest = {
@@ -1481,7 +1579,8 @@ const requestOrderReturn = async (req, res) => {
       items: returnItemsList,
       status: "REQUESTED",
       refundAmount: calculatedRefundAmount,
-      refundMethod: order.paymentMethod === "COD" ? "COD_MANUAL" : "STRIPE",
+      refundMethod: chosenCodRefundMethod,
+      payoutDetails: sanitizedPayoutDetails,
       stripeRefundId: "",
       adminNote: "",
       processedAt: null,
@@ -1508,11 +1607,9 @@ const requestOrderReturn = async (req, res) => {
           .toString()
           .slice(-8)
           .toUpperCase()}`,
-        text: `Hello ${
-          order.user.name || "Customer"
-        },\n\nWe have received your return request for ${
-          returnItemsList.length
-        } item(s).\nReason: ${reason}\nEstimated Refund: ₹${calculatedRefundAmount}\n\nOur team is reviewing your request and will schedule a pickup soon.\n\nThank you,\nDecathlon Team`,
+        text: `Hello ${order.user.name || "Customer"
+          },\n\nWe have received your return request for ${returnItemsList.length
+          } item(s).\nReason: ${reason}\nEstimated Refund: ₹${calculatedRefundAmount}\n\nOur team is reviewing your request and will schedule a pickup soon.\n\nThank you,\nDecathlon Team`,
       }).catch((mailErr) => console.error("Return request email error:", mailErr.message));
     }
 
@@ -1595,6 +1692,8 @@ const updateOrderReturnStatus = async (req, res) => {
     if (
       returnStatus === "REFUNDED" &&
       order.paymentMethod !== "COD" &&
+      order.paymentMethod !== "WALLET" &&
+      order.returnRequest?.refundMethod !== "WALLET" &&
       (order.paymentMethod === "CARD" || order.paymentMethod === "UPI" || order.paymentStatus === "paid") &&
       !order.returnRequest?.stripeRefundId
     ) {
@@ -1615,7 +1714,12 @@ const updateOrderReturnStatus = async (req, res) => {
         items: [],
         status: returnStatus,
         refundAmount: 0,
-        refundMethod: order.paymentMethod === "COD" ? "COD_MANUAL" : "STRIPE",
+        refundMethod:
+          order.paymentMethod === "WALLET"
+            ? "WALLET"
+            : order.paymentMethod === "COD"
+              ? "COD_MANUAL"
+              : "STRIPE",
         stripeRefundId: "",
         stockRestored: false,
       };
@@ -1642,16 +1746,56 @@ const updateOrderReturnStatus = async (req, res) => {
     }
 
     if (returnStatus === "REFUNDED") {
-      order.orderStatus = "returned";
-      order.paymentStatus = "refunded";
+      if (
+        order.paymentMethod === "WALLET" ||
+        order.returnRequest?.refundMethod === "WALLET"
+      ) {
+        const walletRefundAmount =
+          Number(order.returnRequest.refundAmount) > 0
+            ? Number(order.returnRequest.refundAmount)
+            : Number(order.totalAmount || order.walletAmountUsed || 0);
+        await creditCodReturnToWallet({
+          order,
+          refundAmount: walletRefundAmount,
+          adminNote,
+        });
+      } else {
+        order.orderStatus = "returned";
+        order.paymentStatus = "refunded";
+      }
+    }
+
+    // Instant wallet refund for COD returns as soon as items are received
+    let autoWalletRefunded = false;
+    if (
+      returnStatus === "RETURN_RECEIVED" &&
+      order.paymentMethod === "COD" &&
+      order.returnRequest?.refundMethod === "WALLET"
+    ) {
+      const walletRefundAmount =
+        Number(order.returnRequest.refundAmount) > 0
+          ? Number(order.returnRequest.refundAmount)
+          : Number(order.totalAmount || 0);
+      if (walletRefundAmount > 0) {
+        await creditCodReturnToWallet({
+          order,
+          refundAmount: walletRefundAmount,
+          adminNote:
+            adminNote ||
+            "Instant wallet refund credited automatically upon return receipt.",
+        });
+        autoWalletRefunded = true;
+      }
     }
 
     await order.save();
 
     emitOrderUpdate("order_return_status_updated", order);
 
+    const effectiveReturnStatus = order.returnStatus;
+
     // Notify customer only if return status actually changed
-    if (oldReturnStatus !== returnStatus) {
+    if (oldReturnStatus !== effectiveReturnStatus) {
       const shortId = order._id.toString().slice(-8).toUpperCase();
       const returnNotificationMap = {
         APPROVED: {
@@ -1675,8 +1819,12 @@ const updateOrderReturnStatus = async (req, res) => {
           body: `Your refund for Order #${shortId} is being processed.`,
         },
         REFUNDED: {
-          title: "Refund Completed",
-          body: `Your refund for Order #${shortId} has been completed.`,
+          title: autoWalletRefunded
+            ? "Instant Wallet Refund Credited"
+            : "Refund Completed",
+          body: autoWalletRefunded
+            ? `₹${order.refundAmount} has been credited instantly to your Decathlon Wallet for Order #${shortId}.`
+            : `Your refund for Order #${shortId} has been completed.`,
         },
         REJECTED: {
           title: "Return Rejected",
@@ -1688,16 +1836,20 @@ const updateOrderReturnStatus = async (req, res) => {
         },
       };
 
-      const notifData = returnNotificationMap[returnStatus] || {
-        title: `Return ${returnStatus.replace(/_/g, " ")}`,
-        body: `Your return request for Order #${shortId} is now ${returnStatus.replace(/_/g, " ").toLowerCase()}.`,
+      const notifData = returnNotificationMap[effectiveReturnStatus] || {
+        title: `Return ${effectiveReturnStatus.replace(/_/g, " ")}`,
+        body: `Your return request for Order #${shortId} is now ${effectiveReturnStatus.replace(/_/g, " ").toLowerCase()}.`,
       };
 
       sendNotification({
         userId: order.user?._id || order.user,
         title: notifData.title,
         body: notifData.body,
-        type: returnStatus === "REFUND_PROCESSING" || returnStatus === "REFUNDED" ? "REFUND" : "RETURN",
+        type:
+          effectiveReturnStatus === "REFUND_PROCESSING" ||
+            effectiveReturnStatus === "REFUNDED"
+            ? "REFUND"
+            : "RETURN",
         url: "/account/orders-returns?tab=order-returns",
         orderId: order._id,
       });
@@ -1711,17 +1863,21 @@ const updateOrderReturnStatus = async (req, res) => {
           .toString()
           .slice(-8)
           .toUpperCase()}`,
-        text: `Hello ${
-          order.user.name || "Customer"
-        },\n\nYour return status has been updated to: ${returnStatus.replace(
-          /_/g,
-          " ",
-        )}.\n${adminNote ? `Admin Note: ${adminNote}\n` : ""}\nThank you,\nDecathlon Team`,
+        text: `Hello ${order.user.name || "Customer"
+          },\n\nYour return status has been updated to: ${effectiveReturnStatus.replace(
+            /_/g,
+            " ",
+          )}.${autoWalletRefunded
+            ? `\n₹${order.refundAmount} has been credited instantly to your Decathlon Wallet.`
+            : ""
+          }\n${adminNote ? `Admin Note: ${adminNote}\n` : ""}\nThank you,\nDecathlon Team`,
       }).catch((mailErr) => console.error("Return update email error:", mailErr.message));
     }
 
     return res.status(200).json({
-      message: "Return status updated successfully",
+      message: autoWalletRefunded
+        ? "Return received and instant wallet refund credited successfully"
+        : "Return status updated successfully",
       order,
     });
   } catch (error) {
@@ -1740,7 +1896,7 @@ const updateOrderReturnStatus = async (req, res) => {
 const processReturnRefund = async (req, res) => {
   try {
     const { id } = req.params;
-    const { adminNote = "" } = req.body;
+    const { adminNote = "", refundMethod: requestedRefundMethod } = req.body;
 
     const order = await Order.findById(id).populate("user", "name email phone");
 
@@ -1779,7 +1935,7 @@ const processReturnRefund = async (req, res) => {
     const refundAmount =
       Number(order.returnRequest.refundAmount) > 0
         ? Number(order.returnRequest.refundAmount)
-        : Number(order.totalAmount || 0);
+        : Number(order.totalAmount || order.walletAmountUsed || 0);
 
     if (refundAmount <= 0) {
       return res.status(400).json({
@@ -1788,21 +1944,50 @@ const processReturnRefund = async (req, res) => {
     }
 
     // CHECK PAYMENT METHOD
-    const isCod = order.paymentMethod === "COD" || order.returnRequest?.refundMethod === "COD_MANUAL";
+    const isNonStripeMethod =
+      order.paymentMethod === "COD" ||
+      order.paymentMethod === "WALLET" ||
+      ((order.paymentMethod === "NETBANKING" || order.paymentMethod === "PAYLATER") &&
+        !order.stripePaymentIntentId) ||
+      requestedRefundMethod === "WALLET" ||
+      order.returnRequest?.refundMethod === "COD_MANUAL" ||
+      order.returnRequest?.refundMethod === "WALLET";
 
-    // 1. COD FLOW (Manual Cash / Bank Transfer Refund) - NEVER call Stripe
-    if (isCod) {
-      order.returnStatus = "REFUNDED";
-      order.returnRequest.status = "REFUNDED";
-      order.returnRequest.refundMethod = "COD_MANUAL";
-      order.returnRequest.processedAt = new Date();
-      order.returnRequest.adminNote =
-        adminNote || "COD cash/bank refund processed manually by admin.";
+    // 1. WALLET / COD / NON-STRIPE FLOW - NEVER call Stripe
+    if (isNonStripeMethod) {
+      const targetRefundMethod =
+        requestedRefundMethod === "COD_MANUAL"
+          ? "COD_MANUAL"
+          : requestedRefundMethod === "WALLET"
+            ? "WALLET"
+            : order.returnRequest?.refundMethod === "COD_MANUAL"
+              ? "COD_MANUAL"
+              : "WALLET";
 
-      order.refundedAt = new Date();
-      order.refundAmount = refundAmount;
-      order.paymentStatus = "refunded";
-      order.orderStatus = "returned";
+      const codRefundShortId = order._id.toString().slice(-8).toUpperCase();
+
+      if (targetRefundMethod === "WALLET") {
+        await creditCodReturnToWallet({
+          order,
+          refundAmount,
+          adminNote:
+            adminNote || "Instant wallet refund credited to Decathlon Wallet.",
+        });
+      } else {
+        order.returnStatus = "REFUNDED";
+        order.returnRequest.status = "REFUNDED";
+        order.returnRequest.refundMethod = "COD_MANUAL";
+        order.returnRequest.processedAt = new Date();
+        order.returnRequest.adminNote =
+          adminNote || "COD cash/bank refund processed manually by admin.";
+
+        order.refundedAt = new Date();
+        order.refundAmount = refundAmount;
+        order.paymentStatus = "refunded";
+        order.orderStatus = "returned";
+
+        await refundUsedWalletAndGiftCardOnReturn(order);
+      }
 
       // Restore returned items stock if not yet restored
       if (!order.returnRequest.stockRestored && order.returnRequest.items) {
@@ -1819,11 +2004,15 @@ const processReturnRefund = async (req, res) => {
       await order.save();
       emitOrderUpdate("order_return_status_updated", order);
 
-      const codRefundShortId = order._id.toString().slice(-8).toUpperCase();
+      const isWalletRefund = targetRefundMethod === "WALLET";
       sendNotification({
         userId: order.user?._id || order.user,
-        title: "Refund Completed",
-        body: `Your refund for Order #${codRefundShortId} has been completed.`,
+        title: isWalletRefund
+          ? "Instant Wallet Refund Credited"
+          : "Refund Completed",
+        body: isWalletRefund
+          ? `₹${refundAmount} has been credited instantly to your Decathlon Wallet for Order #${codRefundShortId}.`
+          : `Your refund for Order #${codRefundShortId} has been completed.`,
         type: "REFUND",
         url: "/account/orders-returns?tab=order-returns",
         orderId: order._id,
@@ -1833,15 +2022,14 @@ const processReturnRefund = async (req, res) => {
       if (order.user?.email) {
         sendEmail({
           to: order.user.email,
-          subject: `COD Refund completed for Decathlon Order #${order._id
-            .toString()
-            .slice(-8)
-            .toUpperCase()}`,
-          text: `Hello ${
-            order.user.name || "Customer"
-          },\n\nYour COD return refund of ₹${refundAmount} has been completed.\nNote: ${
-            order.returnRequest.adminNote
-          }\n\nThank you,\nDecathlon Team`,
+          subject: `${isWalletRefund ? "Instant Wallet Refund" : "COD Refund"
+            } completed for Decathlon Order #${codRefundShortId}`,
+          text: `Hello ${order.user.name || "Customer"
+            },\n\nYour COD return refund of ₹${refundAmount} has been ${isWalletRefund
+              ? "credited instantly to your Decathlon Wallet"
+              : "completed"
+            }.\nNote: ${order.returnRequest.adminNote
+            }\n\nThank you,\nDecathlon Team`,
         }).catch((mailErr) => console.error("COD refund email error:", mailErr.message));
       }
 
@@ -1851,9 +2039,9 @@ const processReturnRefund = async (req, res) => {
         module: "orders",
         targetType: "Order",
         targetId: order._id,
-        targetLabel: `Order #${order._id.toString().slice(-8).toUpperCase()}`,
+        targetLabel: `Order #${codRefundShortId}`,
         changes: {
-          method: "COD_MANUAL",
+          method: targetRefundMethod,
           refundAmount,
           paymentStatus: order.paymentStatus,
           returnStatus: order.returnStatus,
@@ -1861,7 +2049,9 @@ const processReturnRefund = async (req, res) => {
       });
 
       return res.status(200).json({
-        message: "COD refund marked as completed successfully.",
+        message: isWalletRefund
+          ? "COD return refunded to Decathlon Wallet instantly."
+          : "COD refund marked as completed successfully.",
         order,
       });
     }
@@ -1879,11 +2069,26 @@ const processReturnRefund = async (req, res) => {
       });
     }
 
-    const refundAmountPaise = Math.round(refundAmount * 100);
+    let maxStripeRefund =
+      Number(order.totalAmount || 0) > 0
+        ? Math.min(refundAmount, Number(order.totalAmount))
+        : refundAmount;
+    let refundAmountPaise = Math.round(maxStripeRefund * 100);
     let stripeRefund = null;
 
     try {
       if (!stripe) throw new Error("Stripe is not configured");
+      const paymentIntent = await stripe.paymentIntents.retrieve(
+        order.stripePaymentIntentId,
+      );
+      const chargedPaise = Number(
+        paymentIntent?.amount_received || paymentIntent?.amount || 0,
+      );
+      if (chargedPaise > 0 && refundAmountPaise > chargedPaise) {
+        refundAmountPaise = chargedPaise;
+        maxStripeRefund = refundAmountPaise / 100;
+      }
+
       stripeRefund = await stripe.refunds.create(
         {
           payment_intent: order.stripePaymentIntentId,
@@ -1891,17 +2096,15 @@ const processReturnRefund = async (req, res) => {
           reason: "requested_by_customer",
         },
         {
-          idempotencyKey: `return_refund_${order._id.toString()}_${
-            order.returnRequest.requestedAt?.getTime() || Date.now()
-          }`,
+          idempotencyKey: `return_refund_${order._id.toString()}_${order.returnRequest.requestedAt?.getTime() || Date.now()
+            }_${refundAmountPaise}`,
         },
       );
     } catch (stripeErr) {
       console.error("Stripe Return Refund Error:", stripeErr);
       return res.status(400).json({
-        message: `Stripe refund creation failed: ${
-          stripeErr.message || "Stripe refund error"
-        }`,
+        message: `Stripe refund creation failed: ${stripeErr.message || "Stripe refund error"
+          }`,
       });
     }
 
@@ -1916,12 +2119,13 @@ const processReturnRefund = async (req, res) => {
     order.returnRequest.status = "REFUNDED";
     order.returnRequest.stripeRefundId = stripeRefund.id;
     order.returnRequest.refundMethod = "STRIPE";
+    order.returnRequest.refundAmount = maxStripeRefund;
     order.returnRequest.processedAt = new Date();
     if (adminNote) order.returnRequest.adminNote = adminNote;
 
     order.stripeRefundId = stripeRefund.id;
     order.refundedAt = new Date();
-    order.refundAmount = refundAmount;
+    order.refundAmount = maxStripeRefund;
     order.paymentStatus = "refunded";
     order.orderStatus = "returned";
 
@@ -1938,6 +2142,7 @@ const processReturnRefund = async (req, res) => {
     }
 
     await order.save();
+    await refundUsedWalletAndGiftCardOnReturn(order);
     emitOrderUpdate("order_return_status_updated", order);
 
     const stripeRefundShortId = order._id.toString().slice(-8).toUpperCase();
@@ -1958,11 +2163,9 @@ const processReturnRefund = async (req, res) => {
           .toString()
           .slice(-8)
           .toUpperCase()}`,
-        text: `Hello ${
-          order.user.name || "Customer"
-        },\n\nYour return refund of ₹${refundAmount} has been processed successfully via Stripe.\nStripe Refund ID: ${
-          stripeRefund.id
-        }\nThe amount will reflect in your account within 5-7 business days.\n\nThank you,\nDecathlon Team`,
+        text: `Hello ${order.user.name || "Customer"
+          },\n\nYour return refund of ₹${refundAmount} has been processed successfully via Stripe.\nStripe Refund ID: ${stripeRefund.id
+          }\nThe amount will reflect in your account within 5-7 business days.\n\nThank you,\nDecathlon Team`,
       }).catch((mailErr) => console.error("Refund email error:", mailErr.message));
     }
 
@@ -2191,11 +2394,9 @@ const requestOrderExchange = async (req, res) => {
           .toString()
           .slice(-8)
           .toUpperCase()}`,
-        text: `Hello ${
-          order.user.name || "Customer"
-        },\n\nWe have received your exchange request for ${
-          product.name
-        } (New Size: ${newSize}).\nReason: ${reason}\n\nOur team will review and schedule pickup shortly.\n\nThank you,\nDecathlon Team`,
+        text: `Hello ${order.user.name || "Customer"
+          },\n\nWe have received your exchange request for ${product.name
+          } (New Size: ${newSize}).\nReason: ${reason}\n\nOur team will review and schedule pickup shortly.\n\nThank you,\nDecathlon Team`,
       }).catch((mailErr) => console.error("Exchange email error:", mailErr.message));
     }
 
@@ -2425,12 +2626,11 @@ const updateOrderExchangeStatus = async (req, res) => {
           .toString()
           .slice(-8)
           .toUpperCase()}`,
-        text: `Hello ${
-          order.user.name || "Customer"
-        },\n\nYour exchange status has been updated to: ${exchangeStatus.replace(
-          /_/g,
-          " ",
-        )}.\n${adminNote ? `Note: ${adminNote}\n` : ""}\nThank you,\nDecathlon Team`,
+        text: `Hello ${order.user.name || "Customer"
+          },\n\nYour exchange status has been updated to: ${exchangeStatus.replace(
+            /_/g,
+            " ",
+          )}.\n${adminNote ? `Note: ${adminNote}\n` : ""}\nThank you,\nDecathlon Team`,
       }).catch((mailErr) => console.error("Exchange status email error:", mailErr.message));
     }
 
@@ -2578,10 +2778,10 @@ const getOrderTracking = async (req, res) => {
     const currentDeliveryStatus = isCancelled
       ? "CANCELLED"
       : isDeliveredOrAfter
-      ? "DELIVERED"
-      : order.trackingHistory && order.trackingHistory.length > 0
-      ? order.trackingHistory[order.trackingHistory.length - 1].status
-      : "ORDER_PLACED";
+        ? "DELIVERED"
+        : order.trackingHistory && order.trackingHistory.length > 0
+          ? order.trackingHistory[order.trackingHistory.length - 1].status
+          : "ORDER_PLACED";
 
     return res.status(200).json({
       success: true,
@@ -2611,8 +2811,8 @@ const getOrderTracking = async (req, res) => {
         currentLocation: isCancelled
           ? { city: "Not Applicable", latitude: null, longitude: null }
           : isDeliveredOrAfter
-          ? { city: order.shippingAddress?.cityState || "Delivered", latitude: null, longitude: null }
-          : order.currentLocation || {
+            ? { city: order.shippingAddress?.cityState || "Delivered", latitude: null, longitude: null }
+            : order.currentLocation || {
               city: "",
               latitude: null,
               longitude: null,
@@ -2992,6 +3192,7 @@ const downloadOrderInvoice = async (req, res) => {
 
 export {
   createOrder,
+  createOrderFromStripePaymentIntent,
   confirmCODOrder,
   confirmOnlineOrder,
   getMyOrders,

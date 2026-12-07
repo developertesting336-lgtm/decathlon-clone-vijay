@@ -23,6 +23,7 @@ import addressRoutes from "./routes/addressRoutes.js";
 import locationRoutes from "./routes/locationRoutes.js";
 import orderRoutes from "./routes/orderRoutes.js";
 import paymentRoutes from "./routes/paymentRoutes.js";
+import { handleStripeWebhook } from "./controllers/paymentController.js";
 import bannerRoutes from "./routes/bannerRoutes.js";
 
 import registrationRoutes from "./routes/registrationRoutes.js";
@@ -106,6 +107,31 @@ app.use(
   }),
 );
 
+const ensureDbConnected = async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (error) {
+    console.error("MongoDB Connection Error:", error.message);
+    return res.status(500).json({
+      message: "Database connection failed",
+    });
+  }
+};
+
+/*
+========================================
+STRIPE WEBHOOK (RAW BODY BEFORE JSON PARSER)
+========================================
+*/
+
+app.post(
+  ["/api/payment/webhook", "/payment/webhook"],
+  express.raw({ type: "application/json" }),
+  ensureDbConnected,
+  handleStripeWebhook,
+);
+
 /*
 ========================================
 BODY PARSER
@@ -173,19 +199,7 @@ DATABASE MIDDLEWARE
 ========================================
 */
 
-app.use(async (req, res, next) => {
-  try {
-    await connectDB();
-
-    next();
-  } catch (error) {
-    console.error("MongoDB Connection Error:", error.message);
-
-    return res.status(500).json({
-      message: "Database connection failed",
-    });
-  }
-});
+app.use(ensureDbConnected);
 
 /*
 ========================================

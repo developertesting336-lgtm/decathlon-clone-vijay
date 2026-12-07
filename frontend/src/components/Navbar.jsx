@@ -1020,10 +1020,28 @@ const Navbar = () => {
 
           {/* ORDERS PAGE DELIVERY LOCATION */}
           {isOrdersPage && (
-            <div className="orders-delivery-location">
+            <div
+              className="orders-delivery-location"
+              onClick={() => setLocationModalOpen(true)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setLocationModalOpen(true);
+                }
+              }}
+              style={{ cursor: "pointer" }}
+              aria-label="Change delivery location"
+            >
               <span>Delivery Location</span>
               <strong>
-                174026 <em>CHANGE</em>
+                {detectingLocation
+                  ? "Detecting..."
+                  : deliveryLocation?.pincode ||
+                    deliveryLocation?.shortLabel ||
+                    "Select"}{" "}
+                <em>CHANGE</em>
               </strong>
             </div>
           )}

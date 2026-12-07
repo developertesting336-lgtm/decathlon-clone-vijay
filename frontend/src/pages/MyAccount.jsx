@@ -140,6 +140,12 @@ const MyAccount = () => {
   const [selectedReturnItems, setSelectedReturnItems] = useState({}); // { [productId]: quantity }
   const [returnReason, setReturnReason] = useState("");
   const [returnDetails, setReturnDetails] = useState("");
+  const [codRefundMethod, setCodRefundMethod] = useState("WALLET");
+  const [codPayoutMethod, setCodPayoutMethod] = useState("UPI"); // "UPI" | "BANK" | "CASH"
+  const [payoutUpiId, setPayoutUpiId] = useState("");
+  const [payoutAccountHolder, setPayoutAccountHolder] = useState("");
+  const [payoutAccountNumber, setPayoutAccountNumber] = useState("");
+  const [payoutIfscCode, setPayoutIfscCode] = useState("");
   const [submittingReturn, setSubmittingReturn] = useState(false);
 
   // Exchange Modal State
@@ -704,6 +710,12 @@ const MyAccount = () => {
     setSelectedReturnItems(initialItems);
     setReturnReason("");
     setReturnDetails("");
+    setCodRefundMethod("WALLET");
+    setCodPayoutMethod("UPI");
+    setPayoutUpiId("");
+    setPayoutAccountHolder("");
+    setPayoutAccountNumber("");
+    setPayoutIfscCode("");
   };
 
   const handleOpenExchangeModal = (order) => {
@@ -823,6 +835,12 @@ const MyAccount = () => {
     setSelectedReturnItems({});
     setReturnReason("");
     setReturnDetails("");
+    setCodRefundMethod("WALLET");
+    setCodPayoutMethod("UPI");
+    setPayoutUpiId("");
+    setPayoutAccountHolder("");
+    setPayoutAccountNumber("");
+    setPayoutIfscCode("");
   };
 
   const toggleItemSelection = (productId, maxQty) => {
@@ -865,14 +883,57 @@ const MyAccount = () => {
       return;
     }
 
+    if (returnModalOrder.paymentMethod === "COD" && codRefundMethod === "COD_MANUAL") {
+      if (codPayoutMethod === "UPI" && !/^[\w.-]+@[\w.-]+$/.test(payoutUpiId.trim())) {
+        toast.error("Please enter a valid UPI ID (e.g. name@okhdfcbank)");
+        return;
+      }
+      if (codPayoutMethod === "BANK") {
+        if (!payoutAccountHolder.trim()) {
+          toast.error("Account holder name is required");
+          return;
+        }
+        if (!/^\d{6,20}$/.test(payoutAccountNumber.trim())) {
+          toast.error("Please enter a valid bank account number (6-20 digits)");
+          return;
+        }
+        if (!/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(payoutIfscCode.trim())) {
+          toast.error("Please enter a valid 11-character IFSC code");
+          return;
+        }
+      }
+    }
+
     try {
       setSubmittingReturn(true);
+      const payoutPayload =
+        returnModalOrder.paymentMethod === "COD" && codRefundMethod === "COD_MANUAL"
+          ? {
+              method: codPayoutMethod,
+              upiId: codPayoutMethod === "UPI" ? payoutUpiId.trim() : "",
+              accountHolderName:
+                codPayoutMethod === "BANK" ? payoutAccountHolder.trim() : "",
+              accountNumber:
+                codPayoutMethod === "BANK" ? payoutAccountNumber.trim() : "",
+              ifscCode:
+                codPayoutMethod === "BANK"
+                  ? payoutIfscCode.trim().toUpperCase()
+                  : "",
+            }
+          : undefined;
+
       const response = await api.post(
         `/orders/${returnModalOrder._id}/return`,
         {
           items: itemsToReturn,
           reason: returnReason,
           details: returnDetails,
+          ...(returnModalOrder.paymentMethod === "COD"
+            ? {
+                refundMethod: codRefundMethod,
+                ...(payoutPayload ? { payoutDetails: payoutPayload } : {}),
+              }
+            : {}),
         },
         getAuthConfig()
       );
@@ -1661,8 +1722,22 @@ const MyAccount = () => {
                             ) : order.orderStatus?.toLowerCase() === "refunded" ||
                               order.paymentStatus?.toLowerCase() === "refunded" ? (
                               <>
-                                <span className="status-badge refunded">Refunded</span>
-                                <span className="payment-badge refunded">Refunded</span>
+                                <span
+                                  className={`status-badge ${
+                                    order.orderStatus?.toLowerCase() === "returned"
+                                      ? "returned"
+                                      : "refunded"
+                                  }`}
+                                >
+                                  {order.orderStatus?.toLowerCase() === "returned"
+                                    ? "Returned"
+                                    : "Refunded"}
+                                </span>
+                                <span className="payment-badge refunded">
+                                  {order.returnRequest?.refundMethod === "WALLET"
+                                    ? "Refunded to Wallet"
+                                    : "Refunded"}
+                                </span>
                               </>
                             ) : (
                               <>
@@ -2192,6 +2267,176 @@ const MyAccount = () => {
                 />
               </div>
 
+              {returnModalOrder.paymentMethod === "COD" && (
+                <div className="return-form-section">
+                  <label className="return-section-label">
+                    Refund Preference (COD Order):
+                  </label>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "6px" }}>
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: "8px",
+                        padding: "10px 12px",
+                        border: codRefundMethod === "WALLET" ? "1.5px solid #0082c3" : "1px solid #d1d5db",
+                        borderRadius: "8px",
+                        background: codRefundMethod === "WALLET" ? "#f0f9ff" : "#fff",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="codRefundMethod"
+                        value="WALLET"
+                        checked={codRefundMethod === "WALLET"}
+                        onChange={() => setCodRefundMethod("WALLET")}
+                        disabled={submittingReturn}
+                        style={{ marginTop: "3px" }}
+                      />
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: "14px", color: "#0f172a" }}>
+                          Decathlon Wallet (Instant Refund)
+                        </div>
+                        <div style={{ fontSize: "12px", color: "#475569" }}>
+                          Credited instantly to your Decathlon Wallet as soon as your return is received.
+                        </div>
+                      </div>
+                    </label>
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: "8px",
+                        padding: "10px 12px",
+                        border: codRefundMethod === "COD_MANUAL" ? "1.5px solid #0082c3" : "1px solid #d1d5db",
+                        borderRadius: "8px",
+                        background: codRefundMethod === "COD_MANUAL" ? "#f0f9ff" : "#fff",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="codRefundMethod"
+                        value="COD_MANUAL"
+                        checked={codRefundMethod === "COD_MANUAL"}
+                        onChange={() => setCodRefundMethod("COD_MANUAL")}
+                        disabled={submittingReturn}
+                        style={{ marginTop: "3px" }}
+                      />
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: "14px", color: "#0f172a" }}>
+                          Manual Cash / Bank Transfer
+                        </div>
+                        <div style={{ fontSize: "12px", color: "#475569" }}>
+                          Settled manually after warehouse quality inspection.
+                        </div>
+                      </div>
+                    </label>
+                  </div>
+
+                  {codRefundMethod === "COD_MANUAL" && (
+                    <div
+                      style={{
+                        marginTop: "10px",
+                        padding: "12px",
+                        borderRadius: "8px",
+                        border: "1px solid #cbd5e1",
+                        background: "#f8fafc",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "10px",
+                      }}
+                    >
+                      <div style={{ fontSize: "13px", fontWeight: 600, color: "#0f172a" }}>
+                        Where should we send your COD refund?
+                      </div>
+                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                        {[
+                          { id: "UPI", label: "UPI ID" },
+                          { id: "BANK", label: "Bank Transfer" },
+                          { id: "CASH", label: "Cash on Pickup" },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setCodPayoutMethod(opt.id)}
+                            disabled={submittingReturn}
+                            style={{
+                              padding: "6px 12px",
+                              borderRadius: "6px",
+                              fontSize: "12.5px",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              border:
+                                codPayoutMethod === opt.id
+                                  ? "1.5px solid #0082c3"
+                                  : "1px solid #cbd5e1",
+                              background:
+                                codPayoutMethod === opt.id ? "#e0f2fe" : "#ffffff",
+                              color:
+                                codPayoutMethod === opt.id ? "#0369a1" : "#334155",
+                            }}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {codPayoutMethod === "UPI" && (
+                        <input
+                          type="text"
+                          className="return-details-textarea"
+                          style={{ padding: "8px 10px" }}
+                          placeholder="Enter UPI ID (e.g. name@okhdfcbank)"
+                          value={payoutUpiId}
+                          onChange={(e) => setPayoutUpiId(e.target.value)}
+                          disabled={submittingReturn}
+                        />
+                      )}
+
+                      {codPayoutMethod === "BANK" && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                          <input
+                            type="text"
+                            className="return-details-textarea"
+                            style={{ padding: "8px 10px" }}
+                            placeholder="Account Holder Name"
+                            value={payoutAccountHolder}
+                            onChange={(e) => setPayoutAccountHolder(e.target.value)}
+                            disabled={submittingReturn}
+                          />
+                          <input
+                            type="text"
+                            className="return-details-textarea"
+                            style={{ padding: "8px 10px" }}
+                            placeholder="Bank Account Number"
+                            value={payoutAccountNumber}
+                            onChange={(e) => setPayoutAccountNumber(e.target.value)}
+                            disabled={submittingReturn}
+                          />
+                          <input
+                            type="text"
+                            className="return-details-textarea"
+                            style={{ padding: "8px 10px", textTransform: "uppercase" }}
+                            placeholder="IFSC Code (e.g. HDFC0001234)"
+                            value={payoutIfscCode}
+                            onChange={(e) => setPayoutIfscCode(e.target.value)}
+                            disabled={submittingReturn}
+                          />
+                        </div>
+                      )}
+
+                      {codPayoutMethod === "CASH" && (
+                        <div style={{ fontSize: "12px", color: "#475569" }}>
+                          Cash will be handed over during return pickup/verification.
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Estimated Refund Notice */}
               <div className="return-refund-estimate">
                 <span>Estimated Refund Amount:</span>
@@ -2633,27 +2878,24 @@ const MyAccount = () => {
                               {(() => {
                                 if (hasActiveReturn) {
                                   if (method === "COD") {
+                                    const isWalletCodRefund =
+                                      (returnReq?.refundMethod ||
+                                        trackingModalOrder?.returnRequest?.refundMethod) ===
+                                      "WALLET";
                                     if (payStatus === "refunded" || retStatus === "REFUNDED") {
                                       return (
                                 <span className="customer-payment-pill refunded">
-                                          Payment: REFUNDED (COD)
-                                        </span>
-                                      );
-                                    }
-                                    if (
-                                      retStatus === "RETURN_RECEIVED" ||
-                                      retStatus === "REFUND_PROCESSING" ||
-                                      retStatus === "PICKED_UP"
-                                    ) {
-                                      return (
-                                <span className="customer-payment-pill pending">
-                                          Payment: COD REFUND PENDING
+                                          {isWalletCodRefund
+                                            ? "Payment: REFUNDED TO WALLET"
+                                            : "Payment: REFUNDED (COD)"}
                                         </span>
                                       );
                                     }
                                     return (
                                 <span className="customer-payment-pill pending">
-                                        Payment: COD REFUND PENDING
+                                        {isWalletCodRefund
+                                          ? "Payment: INSTANT WALLET REFUND PENDING"
+                                          : "Payment: COD REFUND PENDING"}
                                       </span>
                                     );
                                   } else {
@@ -2875,7 +3117,11 @@ const MyAccount = () => {
                               >
                                 {hasActiveReturn
                                   ? payStatus === "refunded" || retStatus === "REFUNDED"
-                                    ? "Refund Completed (COD)"
+                                    ? trackingData?.returnRequest?.refundMethod === "WALLET"
+                                      ? "Refunded to Decathlon Wallet"
+                                      : "Refund Completed (COD)"
+                                    : trackingData?.returnRequest?.refundMethod === "WALLET"
+                                    ? "Instant Wallet Refund (Credited upon return receipt)"
                                     : "COD Refund Pending (To be paid upon return inspection)"
                                   : trackingData?.paymentStatus === "paid" &&
                                     (trackingData?.paymentReceivedAt || trackingData?.paidAt)
@@ -3219,7 +3465,11 @@ const MyAccount = () => {
                                 <strong>Refund Status:</strong>{" "}
                                 <span>
                                   {method === "COD"
-                                    ? retStatus === "REFUNDED" || payStatus === "refunded"
+                                    ? returnReq?.refundMethod === "WALLET"
+                                      ? retStatus === "REFUNDED" || payStatus === "refunded"
+                                        ? "Refunded to Decathlon Wallet"
+                                        : "Instant Wallet Refund (Credited upon return receipt)"
+                                      : retStatus === "REFUNDED" || payStatus === "refunded"
                                       ? "COD Refund Completed"
                                       : "COD Refund Pending (Cash / Bank transfer on quality check)"
                                     : retStatus === "REFUNDED" || payStatus === "refunded"
@@ -3235,7 +3485,9 @@ const MyAccount = () => {
                               )}
                               {method === "COD" && (
                                 <div className="cod-refund-note">
-                                  ℹ️ COD refunds are verified at warehouse and paid directly to your registered bank account or in cash.
+                                  {returnReq?.refundMethod === "WALLET"
+                                    ? "⚡ Your COD return refund is credited instantly to your Decathlon Wallet as soon as the returned items are received."
+                                    : "ℹ️ COD refunds are verified at warehouse and paid directly to your registered bank account or in cash."}
                                 </div>
                               )}
                             </div>

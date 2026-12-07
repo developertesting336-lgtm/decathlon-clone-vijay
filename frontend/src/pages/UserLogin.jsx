@@ -205,7 +205,7 @@ const UserLogin = () => {
             onClick={handleNext}
             disabled={loading}
           >
-            NEXT
+            {loading ? "SENDING..." : "NEXT"}
           </button>
 
         </div>

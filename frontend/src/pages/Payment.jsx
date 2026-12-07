@@ -179,8 +179,10 @@ const AlternativePaymentModal = ({
         const createdOrder = response.data?.order;
         if (createdOrder?._id) {
           sessionStorage.removeItem("checkout_data");
+          localStorage.removeItem("pending_checkout_data");
           sessionStorage.removeItem("applied_coupon");
           sessionStorage.removeItem("applied_gift_card");
+          sessionStorage.removeItem("use_wallet");
           window.dispatchEvent(new Event("cartUpdated"));
 
           toast.success("Payment successful! Order created.");
@@ -345,7 +347,7 @@ const StripePaymentForm = ({
               giftCardCode: appliedGiftCard?.code || "",
               giftCardPin: appliedGiftCard?.pin || "",
               useWallet: Boolean(rewardEnabled),
-              paymentMethod: "CARD",
+              paymentMethod: selectedMethod === "upi" ? "UPI" : "CARD",
               paymentStatus: "paid",
               stripePaymentIntentId: paymentIntent.id,
             },
@@ -653,6 +655,11 @@ const Payment = () => {
   });
 
   const [rewardBalance, setRewardBalance] = useState(0);
+  const [loyaltyPoints, setLoyaltyPoints] = useState(0);
+  const [loyaltyConversionRate, setLoyaltyConversionRate] = useState(0.5);
+  const [minRedeemPoints, setMinRedeemPoints] = useState(100);
+  const [selectedRedeemPoints, setSelectedRedeemPoints] = useState(100);
+  const [redeemingPoints, setRedeemingPoints] = useState(false);
 
   const hasVerifiedRedirectRef = useRef(false);
 
@@ -662,7 +669,16 @@ const Payment = () => {
     api
       .get("/loyalty/summary", getAuthConfig())
       .then((res) => {
+        const pts = Number(res.data?.loyaltyPoints || 0);
+        const minPts = Number(res.data?.minRedeemPoints || 100);
         setRewardBalance(Number(res.data?.walletBalance || 0));
+        setLoyaltyPoints(pts);
+        setLoyaltyConversionRate(Number(res.data?.conversionRate || 0.5));
+        setMinRedeemPoints(minPts);
+        const maxRedeemable = Math.floor(pts / 100) * 100;
+        if (maxRedeemable >= minPts) {
+          setSelectedRedeemPoints(maxRedeemable);
+        }
       })
       .catch(() => {});
   }, [orderId]);
@@ -730,7 +746,29 @@ const Payment = () => {
       let totalMRP = 0;
       const orderItems = items.map((item) => {
         const prod = item.product || {};
-        const price = Number(prod.discountPrice || prod.price || 0);
+        const variants = Array.isArray(prod.variants) ? prod.variants : [];
+        const itemSize = String(item.size || "").trim().toLowerCase();
+        const itemColor = String(item.color || "").trim().toLowerCase();
+        const matchedVariant =
+          variants.length > 0 && (itemSize || itemColor)
+            ? variants.find(
+                (v) =>
+                  String(v?.size || "").trim().toLowerCase() === itemSize &&
+                  String(v?.color || "").trim().toLowerCase() === itemColor
+              ) ||
+              (itemSize
+                ? variants.find(
+                    (v) =>
+                      String(v?.size || "").trim().toLowerCase() === itemSize &&
+                      (!v?.color || !itemColor)
+                  )
+                : null)
+            : null;
+        const basePrice = Number(prod.discountPrice || prod.price || 0);
+        const price =
+          matchedVariant && Number(matchedVariant.price) > 0
+            ? Number(matchedVariant.price)
+            : basePrice;
         const mrp = Number(prod.price || price || 0);
         subtotal += price * (item.quantity || 1);
         totalMRP += mrp * (item.quantity || 1);
@@ -998,6 +1036,13 @@ const Payment = () => {
     if (order?.orderStatus === "cancelled") {
       toast.error("This order is cancelled");
       return;
+    }
+
+    if (selectedMethod === "upi" && upiOption === "vpa") {
+      if (!/^[\w.-]+@[\w.-]+$/.test(vpaId.trim())) {
+        toast.error("Please enter a valid UPI ID (e.g. name@okhdfcbank)");
+        return;
+      }
     }
 
     if (selectedMethod === "netbanking" || selectedMethod === "paylater") {
@@ -1321,13 +1366,50 @@ const Payment = () => {
       sessionStorage.removeItem("checkout_data");
       sessionStorage.removeItem("applied_coupon");
       sessionStorage.removeItem("applied_gift_card");
+      sessionStorage.removeItem("use_wallet");
       window.dispatchEvent(new Event("cartUpdated"));
-      toast.success("Order paid with Gift Card!");
+      toast.success(
+        appliedGiftCard
+          ? "Order paid with Gift Card!"
+          : "Order paid with Decathlon Wallet!"
+      );
       navigate(`/order-success/${createdOrder._id}`);
     } catch (err) {
       toast.error(err.response?.data?.message || "Gift card redemption failed");
     } finally {
       setPaymentLoading(false);
+    }
+  };
+
+  const handleRedeemLoyaltyAtCheckout = async () => {
+    if (redeemingPoints || loyaltyPoints < minRedeemPoints) return;
+    try {
+      setRedeemingPoints(true);
+      const res = await api.post(
+        "/loyalty/redeem",
+        { points: selectedRedeemPoints },
+        getAuthConfig()
+      );
+      const newWallet = Number(res.data?.walletBalance ?? rewardBalance);
+      const newPoints = Number(res.data?.loyaltyPoints ?? loyaltyPoints);
+      setRewardBalance(newWallet);
+      setLoyaltyPoints(newPoints);
+      const nextMax = Math.floor(newPoints / 100) * 100;
+      if (nextMax >= minRedeemPoints) {
+        setSelectedRedeemPoints(nextMax);
+      }
+      setRewardEnabled(true);
+      sessionStorage.setItem("use_wallet", "true");
+      toast.success(
+        res.data?.message ||
+          `Redeemed ${selectedRedeemPoints} pts to Decathlon Wallet!`
+      );
+    } catch (err) {
+      toast.error(
+        err.response?.data?.message || "Failed to redeem loyalty points"
+      );
+    } finally {
+      setRedeemingPoints(false);
     }
   };
 
@@ -2042,6 +2124,115 @@ const Payment = () => {
                   <span />
                 </button>
               </div>
+
+              {/* Loyalty Points Redemption at Checkout */}
+              {!orderId && (
+                <div
+                  style={{
+                    marginTop: "12px",
+                    padding: "12px 14px",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: "8px",
+                    background: "#f8fafc",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: "6px",
+                    }}
+                  >
+                    <strong style={{ fontSize: "13.5px", color: "#0f172a" }}>
+                      Loyalty Points: {loyaltyPoints.toLocaleString("en-IN")} Pts
+                    </strong>
+                    <span style={{ fontSize: "11.5px", color: "#64748b" }}>
+                      100 Pts = {formatPrice(100 * loyaltyConversionRate)}
+                    </span>
+                  </div>
+
+                  {loyaltyPoints >= minRedeemPoints ? (
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "8px",
+                        alignItems: "center",
+                        marginTop: "8px",
+                      }}
+                    >
+                      <select
+                        value={selectedRedeemPoints}
+                        onChange={(e) =>
+                          setSelectedRedeemPoints(Number(e.target.value))
+                        }
+                        disabled={redeemingPoints}
+                        style={{
+                          flex: 1,
+                          padding: "7px 8px",
+                          borderRadius: "6px",
+                          border: "1px solid #cbd5e1",
+                          fontSize: "12.5px",
+                          background: "#ffffff",
+                          color: "#0f172a",
+                        }}
+                      >
+                        {(() => {
+                          const maxRedeemable =
+                            Math.floor(loyaltyPoints / 100) * 100;
+                          const opts = [];
+                          for (
+                            let p = minRedeemPoints;
+                            p <= Math.min(maxRedeemable, 2000);
+                            p += 100
+                          ) {
+                            opts.push(p);
+                          }
+                          if (maxRedeemable > 2000) {
+                            opts.push(maxRedeemable);
+                          }
+                          return opts.map((pts) => (
+                            <option key={pts} value={pts}>
+                              {pts} Pts (
+                              {formatPrice(pts * loyaltyConversionRate)})
+                            </option>
+                          ));
+                        })()}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={handleRedeemLoyaltyAtCheckout}
+                        disabled={redeemingPoints}
+                        style={{
+                          background: "#0082c3",
+                          color: "#ffffff",
+                          border: "none",
+                          borderRadius: "6px",
+                          padding: "7px 12px",
+                          fontSize: "12.5px",
+                          fontWeight: 600,
+                          cursor: redeemingPoints ? "not-allowed" : "pointer",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {redeemingPoints ? "Redeeming..." : "Redeem & Apply"}
+                      </button>
+                    </div>
+                  ) : (
+                    <p
+                      style={{
+                        margin: "4px 0 0",
+                        fontSize: "12px",
+                        color: "#64748b",
+                      }}
+                    >
+                      Earn {minRedeemPoints - loyaltyPoints} more pts to unlock{" "}
+                      {formatPrice(minRedeemPoints * loyaltyConversionRate)}{" "}
+                      wallet redemption.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           </aside>
         </div>

@@ -145,7 +145,9 @@ const Orders = () => {
     if (!order) return false;
     return Boolean(
       order.stripePaymentIntentId ||
-        (order.paymentMethod && order.paymentMethod !== "COD" && order.paymentStatus === "paid")
+        (order.paymentMethod &&
+          ["CARD", "UPI"].includes(order.paymentMethod.toUpperCase()) &&
+          order.paymentStatus === "paid")
     );
   }, []);
 
@@ -754,9 +756,15 @@ const Orders = () => {
     const orderToProcess =
       targetOrder || selectedOrder || orders.find((o) => o._id === orderId);
     const isStripe = isStripePaidOrder(orderToProcess);
+    const isWalletCodRefund =
+      !isStripe &&
+      orderToProcess?.paymentMethod === "COD" &&
+      orderToProcess?.returnRequest?.refundMethod !== "COD_MANUAL";
 
     const confirmMsg = isStripe
       ? "Are you sure you want to process this refund? This will execute an actual Stripe refund back to the customer's payment method."
+      : isWalletCodRefund
+      ? "Are you sure you want to issue an instant Decathlon Wallet refund to this customer?"
       : "Are you sure you want to mark this Cash on Delivery refund as completed?";
 
     if (!window.confirm(confirmMsg)) {
@@ -768,8 +776,13 @@ const Orders = () => {
       const response = await api.post(
         `/orders/${orderId}/process-return-refund`,
         {
+          ...(orderToProcess?.paymentMethod === "COD"
+            ? { refundMethod: isWalletCodRefund ? "WALLET" : "COD_MANUAL" }
+            : {}),
           adminNote: isStripe
             ? "Stripe refund executed from Admin Dashboard"
+            : isWalletCodRefund
+            ? "Instant wallet refund credited by Admin"
             : "COD cash/bank payout completed by Admin",
         },
       );
@@ -1731,7 +1744,11 @@ const Orders = () => {
 
   // 2. RETURN DETAILS CARD
   const renderReturnDetailsCard = (order) => {
-    const isCod = order.paymentMethod === "COD" || order.returnRequest?.refundMethod === "COD_MANUAL";
+    const isCod =
+      order.paymentMethod === "COD" ||
+      order.returnRequest?.refundMethod === "COD_MANUAL" ||
+      order.returnRequest?.refundMethod === "WALLET";
+    const isWalletRefund = order.returnRequest?.refundMethod === "WALLET";
     const rStatus = (order.returnStatus || order.returnRequest?.status || "REQUESTED").toUpperCase();
     const isRefunded = rStatus === "REFUNDED" || order.paymentStatus === "refunded";
     const refundAmount = Number(
@@ -1783,15 +1800,37 @@ const Orders = () => {
             {isCod ? (
               <div>
                 <strong style={{ color: isRefunded ? "#16a34a" : "#ea580c" }}>
-                  {isRefunded ? "REFUNDED (COD Cash / Bank Payout)" : "COD REFUND PENDING"}
+                  {isRefunded
+                    ? isWalletRefund
+                      ? "REFUNDED (Decathlon Wallet)"
+                      : "REFUNDED (COD Cash / Bank Payout)"
+                    : isWalletRefund
+                    ? "INSTANT WALLET REFUND PENDING"
+                    : "COD REFUND PENDING"}
                 </strong>
                 <p className="refund-subtext">
                   {isRefunded
-                    ? `₹${refundAmount.toLocaleString("en-IN")} settled via manual payout on ${formatDate(
-                        order.refundedAt || order.returnRequest?.processedAt || order.updatedAt
-                      )}.`
+                    ? isWalletRefund
+                      ? `₹${refundAmount.toLocaleString("en-IN")} credited instantly to Decathlon Wallet on ${formatDate(
+                          order.refundedAt || order.returnRequest?.processedAt || order.updatedAt
+                        )}.`
+                      : `₹${refundAmount.toLocaleString("en-IN")} settled via manual payout on ${formatDate(
+                          order.refundedAt || order.returnRequest?.processedAt || order.updatedAt
+                        )}.`
+                    : isWalletRefund
+                    ? `₹${refundAmount.toLocaleString("en-IN")} will be credited instantly to Decathlon Wallet upon return receipt.`
                     : `₹${refundAmount.toLocaleString("en-IN")} will be refunded via Cash/Bank Transfer upon return verification.`}
                 </p>
+                {!isWalletRefund && order.returnRequest?.payoutDetails?.method && (
+                  <p className="refund-subtext" style={{ marginTop: "4px", color: "#0f172a" }}>
+                    <strong>Payout Destination:</strong>{" "}
+                    {order.returnRequest.payoutDetails.method === "UPI"
+                      ? `UPI (${order.returnRequest.payoutDetails.upiId})`
+                      : order.returnRequest.payoutDetails.method === "BANK"
+                      ? `Bank (${order.returnRequest.payoutDetails.accountHolderName} • A/C ${order.returnRequest.payoutDetails.accountNumber} • IFSC ${order.returnRequest.payoutDetails.ifscCode})`
+                      : "Cash on Pickup"}
+                  </p>
+                )}
                 {order.returnRequest?.adminNote && (
                   <p className="refund-subtext">Note: {order.returnRequest.adminNote}</p>
                 )}
@@ -3307,12 +3346,27 @@ const Orders = () => {
                 <div className="order-summary-row">
                   <span>Refund Method</span>
                   <strong>
-                    {selectedOrder.returnRequest?.refundMethod === "COD_MANUAL" ||
-                    selectedOrder.paymentMethod === "COD"
+                    {selectedOrder.returnRequest?.refundMethod === "WALLET"
+                      ? "Decathlon Wallet (Instant Refund)"
+                      : selectedOrder.returnRequest?.refundMethod === "COD_MANUAL" ||
+                        selectedOrder.paymentMethod === "COD"
                       ? "Cash / Manual Bank Transfer (COD)"
                       : "Stripe Online Refund"}
                   </strong>
                 </div>
+
+                {selectedOrder.returnRequest?.payoutDetails?.method && (
+                  <div className="order-summary-row">
+                    <span>COD Payout Destination</span>
+                    <strong>
+                      {selectedOrder.returnRequest.payoutDetails.method === "UPI"
+                        ? `UPI: ${selectedOrder.returnRequest.payoutDetails.upiId}`
+                        : selectedOrder.returnRequest.payoutDetails.method === "BANK"
+                        ? `${selectedOrder.returnRequest.payoutDetails.accountHolderName} • A/C ${selectedOrder.returnRequest.payoutDetails.accountNumber} • ${selectedOrder.returnRequest.payoutDetails.ifscCode}`
+                        : "Cash on Pickup"}
+                    </strong>
+                  </div>
+                )}
 
                 {selectedOrder.returnRequest?.stripeRefundId && (
                   <div className="order-summary-row highlight-stripe">

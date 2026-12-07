@@ -46,7 +46,8 @@ export const issueOtp = async ({ type, email, phone, purpose = "Login" }) => {
   }
 
   if (type === "email" && email) {
-    await sendEmail({
+    // Dispatch email asynchronously so SMTP latency doesn't block navigation to the OTP screen
+    sendEmail({
       to: email,
       subject: `Your Decathlon ${purpose} OTP: ${otp}`,
       text: `Your Decathlon ${purpose.toLowerCase()} OTP is ${otp}. It is valid for 5 minutes. Please do not share this code with anyone.`,
@@ -62,6 +63,8 @@ export const issueOtp = async ({ type, email, phone, purpose = "Login" }) => {
           <p style="color: #888; font-size: 12px; margin-top: 24px;">Decathlon Sports India</p>
         </div>
       `,
+    }).catch((err) => {
+      console.error(`Failed to send ${purpose} OTP email to ${email}:`, err?.message || err);
     });
   }
 

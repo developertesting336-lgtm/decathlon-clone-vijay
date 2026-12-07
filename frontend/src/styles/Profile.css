@@ -3193,6 +3193,25 @@ body {
   background: #f0f2ff;
 }
 
+.subview-input {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13.5px;
+  font-family: inherit;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.subview-input:focus {
+  outline: none;
+  border-color: #3945bd;
+  box-shadow: 0 0 0 3px rgba(57, 69, 189, 0.14);
+}
+
 .subview-badge-active {
   padding: 5px 12px;
   border-radius: 999px;

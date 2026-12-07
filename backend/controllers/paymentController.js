@@ -5,12 +5,25 @@ import Order from "../models/Order.js";
 import User from "../models/User.js";
 import Cart from "../models/cart.js";
 import Coupon from "../models/Coupon.js";
-import { emitOrderUpdate } from "../socket/socketManager.js";
+import {
+  emitOrderUpdate,
+  emitPaymentStatusToUser,
+} from "../socket/socketManager.js";
 import { validateGiftCardForRedemption } from "../services/giftCardService.js";
+import { sendNotification } from "../services/notificationService.js";
+import { createOrderFromStripePaymentIntent } from "./orderController.js";
+import { calculateCheckoutTotals } from "../services/checkoutPricingService.js";
 
 dotenv.config();
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "dummy_stripe_key");
+
+const normalizeOnlinePaymentMethod = (method) => {
+  const upper = String(method || "").trim().toUpperCase();
+  return ["UPI", "CARD", "NETBANKING", "PAYLATER"].includes(upper)
+    ? upper
+    : "CARD";
+};
 
 /*
   CREATE PAYMENT INTENT
@@ -66,79 +79,34 @@ const createPaymentIntent = async (req, res) => {
         });
       }
 
-      let subtotal = 0;
-      for (const item of cart.items) {
-        const product = item.product;
-        if (product && product.isActive) {
-          const finalPrice =
-            product.discountPrice > 0 ? product.discountPrice : product.price;
-          subtotal += finalPrice * item.quantity;
-        }
-      }
-
-      let deliveryCharge = 0;
-      if (deliveryOption === "standard") {
-        deliveryCharge = subtotal >= 999 ? 0 : 49;
-      }
-
-      let couponDiscount = 0;
-      if (couponCode) {
-        const coupon = await Coupon.findOne({
-          code: String(couponCode).trim().toUpperCase(),
-          isActive: true,
+      try {
+        const totals = await calculateCheckoutTotals({
+          userId: req.user.id,
+          cartItems: cart.items,
+          deliveryOption,
+          couponCode,
+          couponCodes: req.body.couponCodes,
+          giftCardCode,
+          giftCardPin,
+          useWallet,
         });
-        if (coupon && subtotal >= (coupon.minOrderAmount || 0)) {
-          if (coupon.discountType === "percentage") {
-            couponDiscount = Math.round(
-              (subtotal * coupon.discountValue) / 100,
-            );
-            if (coupon.maxDiscountAmount > 0) {
-              couponDiscount = Math.min(
-                couponDiscount,
-                coupon.maxDiscountAmount,
-              );
-            }
-          } else {
-            couponDiscount = Math.min(coupon.discountValue, subtotal);
-          }
-        }
+        totalAmount = totals.totalAmount;
+      } catch (calcErr) {
+        return res.status(calcErr.statusCode || 400).json({
+          message: calcErr.message || "Failed to calculate checkout total",
+        });
       }
-
-      const payableBeforeGiftCard = Math.max(
-        0,
-        subtotal - couponDiscount + deliveryCharge,
-      );
-
-      let giftCardDiscount = 0;
-      if (giftCardCode && typeof giftCardCode === "string" && giftCardCode.trim()) {
-        try {
-          const gcResult = await validateGiftCardForRedemption({
-            code: giftCardCode,
-            pin: giftCardPin,
-            payableBeforeGiftCard,
-          });
-          giftCardDiscount = gcResult.applicableAmount;
-        } catch (gcErr) {
-          return res.status(gcErr.statusCode || 400).json({
-            message: gcErr.message || "Invalid gift card",
-          });
-        }
-      }
-
-      const afterGiftCard = Math.max(0, payableBeforeGiftCard - giftCardDiscount);
-      let walletUsed = 0;
-      if (useWallet && afterGiftCard > 0) {
-        const buyerDoc = await User.findById(req.user.id)
-          .select("walletBalance")
-          .lean();
-        const availWallet = Math.max(0, Number(buyerDoc?.walletBalance || 0));
-        walletUsed = Math.min(availWallet, afterGiftCard);
-      }
-
-      totalAmount = Math.max(0, afterGiftCard - walletUsed);
     }
 
-    if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+    if (totalAmount === 0) {
+      return res.status(200).json({
+        message: "Order total is fully covered by Wallet / Gift Card",
+        coveredByWalletOrGiftCard: true,
+        totalAmount: 0,
+      });
+    }
+
+    if (!Number.isFinite(totalAmount) || totalAmount < 0) {
       return res.status(400).json({
         message: "Invalid order amount",
       });
@@ -161,7 +129,7 @@ const createPaymentIntent = async (req, res) => {
           existingIntent.amount === amount &&
           existingIntent.currency === "inr"
         ) {
-          order.paymentMethod = paymentMethod === "UPI" ? "UPI" : "CARD";
+          order.paymentMethod = normalizeOnlinePaymentMethod(paymentMethod);
           await order.save();
 
           return res.status(200).json({
@@ -186,7 +154,14 @@ const createPaymentIntent = async (req, res) => {
       metadata: {
         orderId: order ? order._id.toString() : "",
         userId: req.user.id.toString(),
-        paymentMethod: paymentMethod === "UPI" ? "UPI" : "CARD",
+        paymentMethod: normalizeOnlinePaymentMethod(paymentMethod),
+        addressId: order
+          ? order.shippingAddress?._id?.toString() || ""
+          : String(req.body.addressId || ""),
+        deliveryOption: String(deliveryOption || "standard"),
+        couponCode: String(couponCode || ""),
+        giftCardCode: String(giftCardCode || ""),
+        useWallet: String(Boolean(useWallet)),
       },
     };
 
@@ -194,7 +169,7 @@ const createPaymentIntent = async (req, res) => {
 
     if (order) {
       order.stripePaymentIntentId = paymentIntent.id;
-      order.paymentMethod = paymentMethod === "UPI" ? "UPI" : "CARD";
+      order.paymentMethod = normalizeOnlinePaymentMethod(paymentMethod);
       await order.save();
     }
 
@@ -319,10 +294,9 @@ const verifyPayment = async (req, res) => {
       order.stripePaymentIntentId = paymentIntent.id;
 
       if (paymentIntent.metadata?.paymentMethod) {
-        order.paymentMethod =
-          paymentIntent.metadata.paymentMethod.toUpperCase() === "UPI"
-            ? "UPI"
-            : "CARD";
+        order.paymentMethod = normalizeOnlinePaymentMethod(
+          paymentIntent.metadata.paymentMethod,
+        );
       }
 
       await order.save();
@@ -388,4 +362,228 @@ const verifyPayment = async (req, res) => {
   }
 };
 
-export { createPaymentIntent, verifyPayment };
+const findOrderForPaymentIntent = async (paymentIntent) => {
+  if (!paymentIntent?.id) return null;
+  let order = await Order.findOne({
+    stripePaymentIntentId: paymentIntent.id,
+  });
+  if (!order && paymentIntent.metadata?.orderId && mongoose.Types.ObjectId.isValid(paymentIntent.metadata.orderId)) {
+    order = await Order.findById(paymentIntent.metadata.orderId);
+  }
+  return order;
+};
+
+/*
+  STRIPE WEBHOOK (payment_intent.succeeded, payment_intent.payment_failed, charge.refunded, refund.updated)
+*/
+const handleStripeWebhook = async (req, res) => {
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!webhookSecret) {
+    console.error("Stripe Webhook Error: STRIPE_WEBHOOK_SECRET is not configured");
+    return res.status(500).json({ message: "Stripe webhook secret is not configured" });
+  }
+
+  const sig = req.headers["stripe-signature"];
+  if (!sig) {
+    return res.status(400).json({ message: "Missing stripe-signature header" });
+  }
+
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
+  } catch (err) {
+    console.error("Stripe Webhook Signature Verification Failed:", err.message);
+    return res.status(400).send(`Webhook Error: ${err.message}`);
+  }
+
+  try {
+    switch (event.type) {
+      case "payment_intent.succeeded": {
+        const pi = event.data.object;
+        let order = await findOrderForPaymentIntent(pi);
+        if (!order && pi.metadata?.addressId && pi.metadata?.userId) {
+          order = await createOrderFromStripePaymentIntent(pi);
+          if (order) {
+            emitPaymentStatusToUser(order.user, {
+              orderId: order._id,
+              paymentStatus: order.paymentStatus,
+              orderStatus: order.orderStatus,
+            });
+          }
+          break;
+        }
+        if (!order) break;
+
+        const expectedAmount = Math.round(Number(order.totalAmount || 0) * 100);
+        if (pi.currency !== "inr" || (expectedAmount > 0 && Number(pi.amount_received || pi.amount || 0) < expectedAmount)) {
+          console.warn(`Stripe webhook amount/currency mismatch for order ${order._id}`);
+          break;
+        }
+
+        const alreadyPaid = order.paymentStatus === "paid" || order.paymentStatus === "refunded";
+        if (!alreadyPaid) {
+          order.paymentStatus = "paid";
+          order.paidAt = order.paidAt || new Date();
+          order.stripePaymentIntentId = pi.id;
+          if (order.orderStatus === "pending" || order.orderStatus === "failed") {
+            order.orderStatus = "confirmed";
+          }
+          if (pi.metadata?.paymentMethod) {
+            order.paymentMethod = normalizeOnlinePaymentMethod(
+              pi.metadata.paymentMethod,
+            );
+          }
+          await order.save();
+
+          emitOrderUpdate("order_confirmed", order);
+          emitPaymentStatusToUser(order.user, {
+            orderId: order._id,
+            paymentStatus: order.paymentStatus,
+            orderStatus: order.orderStatus,
+          });
+        }
+        break;
+      }
+
+      case "payment_intent.payment_failed":
+      case "payment_intent.canceled": {
+        const pi = event.data.object;
+        const order = await findOrderForPaymentIntent(pi);
+        if (!order) break;
+
+        if (order.paymentStatus !== "paid" && order.paymentStatus !== "refunded") {
+          const wasAlreadyFailed = order.paymentStatus === "failed";
+          order.paymentStatus = "failed";
+          if (order.orderStatus === "pending") {
+            order.orderStatus = "failed";
+          }
+          await order.save();
+
+          const failureReason =
+            pi.last_payment_error?.message || "Payment could not be completed.";
+
+          emitOrderUpdate("order_payment_failed", order);
+          emitPaymentStatusToUser(order.user, {
+            orderId: order._id,
+            paymentStatus: "failed",
+            orderStatus: order.orderStatus,
+            reason: failureReason,
+          });
+
+          if (!wasAlreadyFailed) {
+            const shortId = order._id.toString().slice(-8).toUpperCase();
+            sendNotification({
+              userId: order.user,
+              title: "Payment Failed",
+              body: `Payment for Order #${shortId} failed: ${failureReason}`,
+              type: "ORDER",
+              url: `/account/orders/${order._id}`,
+              orderId: order._id,
+            });
+          }
+        }
+        break;
+      }
+
+      case "charge.refunded": {
+        const charge = event.data.object;
+        if (!charge?.payment_intent) break;
+        const order = await Order.findOne({
+          stripePaymentIntentId: charge.payment_intent,
+        });
+        if (!order) break;
+
+        const refundedInr =
+          Math.round(Number(charge.amount_refunded || 0)) / 100;
+        const latestRefundId = charge.refunds?.data?.[0]?.id || "";
+
+        order.refundAmount = refundedInr;
+        order.refundedAt = order.refundedAt || new Date();
+        if (!order.stripeRefundId && latestRefundId) {
+          order.stripeRefundId = latestRefundId;
+        }
+
+        const isFullRefund =
+          Boolean(charge.refunded) ||
+          refundedInr >= Number(order.totalAmount || 0);
+
+        if (isFullRefund) {
+          order.paymentStatus = "refunded";
+          if (
+            order.returnStatus &&
+            !["NONE", "REJECTED", "CANCELLED", "REFUNDED"].includes(
+              order.returnStatus,
+            )
+          ) {
+            order.returnStatus = "REFUNDED";
+            order.orderStatus = "returned";
+            if (order.returnRequest) {
+              order.returnRequest.status = "REFUNDED";
+              order.returnRequest.refundMethod = "STRIPE";
+              order.returnRequest.refundAmount = refundedInr;
+              order.returnRequest.processedAt =
+                order.returnRequest.processedAt || new Date();
+              if (!order.returnRequest.stripeRefundId && latestRefundId) {
+                order.returnRequest.stripeRefundId = latestRefundId;
+              }
+            }
+          }
+        }
+
+        await order.save();
+        emitOrderUpdate("order_refunded", order);
+        emitPaymentStatusToUser(order.user, {
+          orderId: order._id,
+          paymentStatus: order.paymentStatus,
+          orderStatus: order.orderStatus,
+          refundAmount: refundedInr,
+        });
+        break;
+      }
+
+      case "refund.updated": {
+        const refund = event.data.object;
+        if (!refund?.payment_intent) break;
+        const order = await Order.findOne({
+          stripePaymentIntentId: refund.payment_intent,
+        });
+        if (!order) break;
+
+        if (refund.status === "succeeded") {
+          const refundedInr = Math.round(Number(refund.amount || 0)) / 100;
+          if (!order.stripeRefundId && refund.id) {
+            order.stripeRefundId = refund.id;
+          }
+          order.refundAmount = order.refundAmount || refundedInr;
+          order.refundedAt = order.refundedAt || new Date();
+          if (refundedInr >= Number(order.totalAmount || 0)) {
+            order.paymentStatus = "refunded";
+          }
+          await order.save();
+          emitOrderUpdate("order_refunded", order);
+        } else if (refund.status === "failed" || refund.status === "canceled") {
+          console.warn(
+            `Stripe refund ${refund.id} for order ${order._id} ended with status: ${refund.status}`,
+          );
+          emitPaymentStatusToUser(order.user, {
+            orderId: order._id,
+            refundStatus: refund.status,
+          });
+        }
+        break;
+      }
+
+      default:
+        break;
+    }
+
+    return res.status(200).json({ received: true });
+  } catch (error) {
+    console.error("Stripe Webhook Processing Error:", error);
+    return res.status(500).json({
+      message: error.message || "Failed to process Stripe webhook",
+    });
+  }
+};
+
+export { createPaymentIntent, verifyPayment, handleStripeWebhook };

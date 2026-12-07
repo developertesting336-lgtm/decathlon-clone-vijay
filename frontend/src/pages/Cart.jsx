@@ -5,7 +5,10 @@ import {
   removeFromGuestCart,
   clearGuestCart as clearStorageGuestCart,
 } from "../utils/guestCart";
-import { toggleGuestWishlist } from "../utils/guestWishlist";
+import {
+  isGuestWishlisted,
+  toggleGuestWishlist,
+} from "../utils/guestWishlist";
 import { syncGuestCartAndWishlist } from "../utils/syncGuestData";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -352,17 +355,49 @@ const Cart = () => {
   const saveToWishlist = async (item) => {
     const productId = getProductId(item);
     if (!productId) return;
+    const size = item?.size || "";
     const token = localStorage.getItem("token");
     if (!token) {
-      toggleGuestWishlist(item.product || { _id: productId });
-      toast.success("Saved to wishlist ❤️");
+      if (!isGuestWishlisted(productId)) {
+        toggleGuestWishlist(item.product || { _id: productId });
+      }
+      removeFromGuestCart(productId, size);
+      setCartItems(getGuestCart());
+      window.dispatchEvent(new Event("cartUpdated"));
+      toast.success("Moved to wishlist ❤️");
       return;
     }
     try {
-      await api.post("/wishlist", { productId }, getAuthConfig());
-      toast.success("Saved to wishlist");
+      setRemovingProduct(productId);
+      try {
+        await api.post("/wishlist", { productId }, getAuthConfig());
+      } catch (wishErr) {
+        const msg = wishErr.response?.data?.message || "";
+        if (wishErr.response?.status !== 400 || !/already in wishlist/i.test(msg)) {
+          throw wishErr;
+        }
+      }
+
+      await api.delete(
+        `/cart/${productId}?size=${encodeURIComponent(size)}`,
+        getAuthConfig(),
+      );
+      setCartItems((prev) =>
+        prev.filter(
+          (cartItem) =>
+            !(
+              getProductId(cartItem) === productId &&
+              (cartItem?.size || "") === size
+            ),
+        ),
+      );
+      window.dispatchEvent(new Event("cartUpdated"));
+      window.dispatchEvent(new Event("wishlistUpdated"));
+      toast.success("Moved to wishlist");
     } catch (error) {
-      toast.error(error.response?.data?.message || "Failed to save to wishlist");
+      toast.error(error.response?.data?.message || "Failed to save for later");
+    } finally {
+      setRemovingProduct("");
     }
   };
 

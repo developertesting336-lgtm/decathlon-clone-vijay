@@ -382,8 +382,35 @@ const orderSchema = new mongoose.Schema(
       },
       refundMethod: {
         type: String,
-        enum: ["STRIPE", "COD_MANUAL", "NONE"],
+        enum: ["STRIPE", "COD_MANUAL", "WALLET", "NONE"],
         default: "NONE",
+      },
+      payoutDetails: {
+        method: {
+          type: String,
+          enum: ["UPI", "BANK", "CASH", ""],
+          default: "",
+        },
+        upiId: {
+          type: String,
+          trim: true,
+          default: "",
+        },
+        accountHolderName: {
+          type: String,
+          trim: true,
+          default: "",
+        },
+        accountNumber: {
+          type: String,
+          trim: true,
+          default: "",
+        },
+        ifscCode: {
+          type: String,
+          trim: true,
+          default: "",
+        },
       },
       adminNote: {
         type: String,

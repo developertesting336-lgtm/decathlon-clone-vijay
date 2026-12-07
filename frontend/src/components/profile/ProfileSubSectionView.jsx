@@ -106,9 +106,29 @@ const ProfileSubSectionView = ({
   }, [activeTab]);
 
   const handleRedeemPoints = async (pts) => {
+    const numericPts = Math.floor(Number(pts));
+    const availablePts = Number(loyaltySummary?.loyaltyPoints || 0);
+
+    if (!Number.isFinite(numericPts) || numericPts <= 0) {
+      toast.error("Please enter a valid points amount");
+      return;
+    }
+
+    if (numericPts > availablePts) {
+      toast.error(
+        `Insufficient loyalty points balance (Available: ${availablePts} pts)`
+      );
+      return;
+    }
+
+    if (numericPts < 100 || numericPts % 100 !== 0) {
+      toast.error("Points to redeem must be a multiple of 100 (minimum 100 pts)");
+      return;
+    }
+
     try {
       setRedeemingPts(true);
-      const res = await api.post("/loyalty/redeem", { points: Number(pts) });
+      const res = await api.post("/loyalty/redeem", { points: numericPts });
       toast.success(res.data?.message || "Points redeemed to wallet!");
       setLoyaltySummary((prev) => ({
         ...(prev || {}),
@@ -735,6 +755,7 @@ const ProfileSubSectionView = ({
                 </div>
 
                 <form
+                  noValidate
                   onSubmit={(e) => {
                     e.preventDefault();
                     handleRedeemPoints(customPointsInput);
@@ -759,7 +780,7 @@ const ProfileSubSectionView = ({
                   <button
                     type="submit"
                     className="subview-outline-btn"
-                    disabled={redeemingPts || pts < 100}
+                    disabled={redeemingPts}
                   >
                     Redeem Custom Points
                   </button>

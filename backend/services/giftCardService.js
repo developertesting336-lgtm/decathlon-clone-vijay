@@ -17,11 +17,12 @@ export const validateGiftCardForRedemption = async ({
   code,
   pin,
   payableBeforeGiftCard = 0,
+  skipPinCheck = false,
 }) => {
   const rawCode = normalizeGiftCardCode(code);
   const cleanPin = String(pin || "").trim();
 
-  if (!rawCode || rawCode.length < 12 || !cleanPin) {
+  if (!rawCode || rawCode.length < 12 || (!skipPinCheck && !cleanPin)) {
     const err = new Error("Gift card code and 4-digit PIN are required");
     err.statusCode = 400;
     throw err;
@@ -38,11 +39,13 @@ export const validateGiftCardForRedemption = async ({
     throw err;
   }
 
-  const pinMatch = await bcrypt.compare(cleanPin, giftCard.pinHash);
-  if (!pinMatch) {
-    const err = new Error("Invalid gift card PIN");
-    err.statusCode = 400;
-    throw err;
+  if (!skipPinCheck) {
+    const pinMatch = await bcrypt.compare(cleanPin, giftCard.pinHash);
+    if (!pinMatch) {
+      const err = new Error("Invalid gift card PIN");
+      err.statusCode = 400;
+      throw err;
+    }
   }
 
   if (new Date(giftCard.expiresAt) < new Date()) {

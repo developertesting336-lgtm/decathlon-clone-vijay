@@ -158,7 +158,7 @@ const addToCart = async (req, res) => {
       path: "items.product",
 
       select:
-        "name description price discountPrice images brand stock size color",
+        "name description price discountPrice images brand stock size color variants",
     });
 
     return res.status(200).json({
@@ -189,7 +189,7 @@ const getCart = async (req, res) => {
       path: "items.product",
 
       select:
-        "name description price discountPrice images brand stock size color",
+        "name description price discountPrice images brand stock size color variants",
     });
 
     /*
@@ -443,7 +443,7 @@ const updateCartQuantity = async (req, res) => {
       const updatedCart = await Cart.findById(cart._id).populate({
         path: "items.product",
         select:
-          "name description price discountPrice images brand stock size color",
+          "name description price discountPrice images brand stock size color variants",
       });
 
       return res.status(200).json({
@@ -514,7 +514,7 @@ const updateCartQuantity = async (req, res) => {
     const updatedCart = await Cart.findById(cart._id).populate({
       path: "items.product",
       select:
-        "name description price discountPrice images brand stock size color",
+        "name description price discountPrice images brand stock size color variants",
     });
 
     return res.status(200).json({
@@ -600,7 +600,7 @@ const removeFromCart = async (req, res) => {
       path: "items.product",
 
       select:
-        "name description price discountPrice images brand stock size color",
+        "name description price discountPrice images brand stock size color variants",
     });
 
     return res.status(200).json({
@@ -666,7 +666,7 @@ const syncCart = async (req, res) => {
     if (!Array.isArray(items) || items.length === 0) {
       const cart = await Cart.findOne({ user: req.user.id }).populate({
         path: 'items.product',
-        select: 'name description price discountPrice images brand stock size color',
+        select: 'name description price discountPrice images brand stock size color variants',
       });
       return res.status(200).json({
         message: 'No guest items to sync',
@@ -714,7 +714,7 @@ const syncCart = async (req, res) => {
 
     const populatedCart = await Cart.findById(cart._id).populate({
       path: 'items.product',
-      select: 'name description price discountPrice images brand stock size color',
+      select: 'name description price discountPrice images brand stock size color variants',
     });
 
     return res.status(200).json({

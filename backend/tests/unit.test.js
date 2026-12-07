@@ -530,3 +530,68 @@ test("User model initializes walletBalance and loyaltyPoints to 0 and rejects ne
   });
   assert.ok(negativePointsUser.validateSync());
 });
+
+test("resolveItemUnitPrice applies variant-level pricing with base price fallback", async () => {
+  const { resolveItemUnitPrice } = await import("../utils/pricingHelper.js");
+  const product = {
+    price: 1999,
+    discountPrice: 1599,
+    variants: [
+      { color: "Black", size: "7", price: 1499, stock: 10 },
+      { color: "Blue", size: "8", price: 1799, stock: 5 },
+      { color: "", size: "9", price: 0, stock: 3 },
+    ],
+  };
+
+  assert.equal(resolveItemUnitPrice(product, { color: "black", size: "7" }), 1499);
+  assert.equal(resolveItemUnitPrice(product, { color: "Blue", size: "8" }), 1799);
+  assert.equal(resolveItemUnitPrice(product, { color: "", size: "9" }), 1599);
+  assert.equal(resolveItemUnitPrice(product, { color: "Red", size: "10" }), 1599);
+});
+
+test("calculateCheckoutTotals computes consistent variant pricing, delivery fee, and rejects stacked coupons", async () => {
+  const { calculateCheckoutTotals } = await import("../services/checkoutPricingService.js");
+  const cartItems = [
+    {
+      quantity: 1,
+      size: "8",
+      color: "Blue",
+      product: {
+        _id: "650000000000000000000099",
+        name: "Test Shoe",
+        isActive: true,
+        stock: 10,
+        price: 900,
+        discountPrice: 800,
+        variants: [{ color: "Blue", size: "8", price: 750, stock: 5 }],
+      },
+    },
+  ];
+
+  const standardResult = await calculateCheckoutTotals({
+    userId: null,
+    cartItems,
+    deliveryOption: "standard",
+  });
+  assert.equal(standardResult.subtotal, 750);
+  assert.equal(standardResult.deliveryCharge, 49);
+  assert.equal(standardResult.totalAmount, 799);
+
+  const pickupResult = await calculateCheckoutTotals({
+    userId: null,
+    cartItems,
+    deliveryOption: "pickup",
+  });
+  assert.equal(pickupResult.deliveryCharge, 0);
+  assert.equal(pickupResult.totalAmount, 750);
+
+  await assert.rejects(
+    () =>
+      calculateCheckoutTotals({
+        userId: null,
+        cartItems,
+        couponCode: "A,B",
+      }),
+    /Only one coupon/i,
+  );
+});

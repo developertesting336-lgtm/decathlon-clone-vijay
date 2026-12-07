@@ -276,6 +276,10 @@ const OrderDetail = () => {
   }
 
   const isDelivered = order.orderStatus?.toLowerCase() === "delivered";
+  const isReturned =
+    order.orderStatus?.toLowerCase() === "returned" ||
+    order.returnStatus === "REFUNDED";
+  const isDeliveredOrReturned = isDelivered || isReturned;
   const isCancelled = order.orderStatus?.toLowerCase() === "cancelled";
   const isPending =
     order.orderStatus === "pending" || order.orderStatus === "confirmed";
@@ -336,15 +340,21 @@ const OrderDetail = () => {
 
             <span
               className={`order-detail-payment-pill ${
-                order.paymentStatus === "paid"
-                  ? "paid"
-                  : order.paymentStatus === "refunded"
+                order.paymentStatus === "refunded" ||
+                order.returnStatus === "REFUNDED"
                   ? "refunded"
+                  : order.paymentStatus === "paid"
+                  ? "paid"
                   : "pending"
               }`}
             >
               {order.paymentMethod === "COD"
-                ? order.paymentStatus === "paid"
+                ? order.paymentStatus === "refunded" ||
+                  order.returnStatus === "REFUNDED"
+                  ? order.returnRequest?.refundMethod === "WALLET"
+                    ? "COD • REFUNDED TO WALLET"
+                    : "COD • REFUNDED"
+                  : order.paymentStatus === "paid"
                   ? "COD • PAID"
                   : isCancelled
                   ? "COD • NOT CHARGED"
@@ -600,9 +610,9 @@ const OrderDetail = () => {
                         {/* 2. Shipped */}
                         <div
                           className={`stepper-step ${
-                            ["shipped", "delivered"].includes(
+                            ["shipped", "delivered", "returned", "refunded"].includes(
                               order.orderStatus?.toLowerCase()
-                            )
+                            ) || isReturned
                               ? "completed"
                               : order.orderStatus === "processing"
                               ? "current"
@@ -610,9 +620,9 @@ const OrderDetail = () => {
                           }`}
                         >
                           <div className="step-circle">
-                            {["shipped", "delivered"].includes(
+                            {["shipped", "delivered", "returned", "refunded"].includes(
                               order.orderStatus?.toLowerCase()
-                            ) ? (
+                            ) || isReturned ? (
                               <FiCheckCircle />
                             ) : (
                               <FiClock />
@@ -629,32 +639,56 @@ const OrderDetail = () => {
                         </div>
                         <div
                           className={`stepper-line ${
-                            order.orderStatus?.toLowerCase() === "delivered"
-                              ? "active"
-                              : ""
+                            isDeliveredOrReturned ? "active" : ""
                           }`}
                         />
 
                         {/* 3. Delivered */}
                         <div
                           className={`stepper-step ${
-                            isDelivered ? "completed delivered" : ""
+                            isDeliveredOrReturned ? "completed delivered" : ""
                           }`}
                         >
                           <div className="step-circle">
-                            {isDelivered ? <FiCheckCircle /> : <FiClock />}
+                            {isDeliveredOrReturned ? <FiCheckCircle /> : <FiClock />}
                           </div>
                           <div className="step-content">
                             <strong>
-                              {isDelivered ? "Delivered" : "Expected Delivery"}
+                              {isDeliveredOrReturned ? "Delivered" : "Expected Delivery"}
                             </strong>
                             <span>
-                              {isDelivered
+                              {isDeliveredOrReturned
                                 ? formatDate(order.deliveredAt || order.updatedAt)
                                 : "Soon"}
                             </span>
                           </div>
                         </div>
+
+                        {/* 4. Returned & Refunded (when applicable) */}
+                        {isReturned && (
+                          <>
+                            <div className="stepper-line active" />
+                            <div className="stepper-step completed delivered">
+                              <div className="step-circle">
+                                <FiCheckCircle />
+                              </div>
+                              <div className="step-content">
+                                <strong>
+                                  {order.returnRequest?.refundMethod === "WALLET"
+                                    ? "Refunded to Wallet"
+                                    : "Returned & Refunded"}
+                                </strong>
+                                <span>
+                                  {formatDate(
+                                    order.refundedAt ||
+                                      order.returnRequest?.processedAt ||
+                                      order.updatedAt
+                                  )}
+                                </span>
+                              </div>
+                            </div>
+                          </>
+                        )}
                       </div>
                     )}
                   </div>

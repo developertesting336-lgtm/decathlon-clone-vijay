@@ -56,7 +56,7 @@ export const awardOrderLoyaltyPoints = async (order) => {
  */
 export const redeemLoyaltyPointsToWallet = async ({ userId, points }) => {
   const pts = Math.floor(Number(points || 0));
-  if (Number.isNaN(pts) || pts < MIN_REDEEM_POINTS || pts % 100 !== 0) {
+  if (!Number.isSafeInteger(pts) || pts < MIN_REDEEM_POINTS || pts % 100 !== 0) {
     const err = new Error(
       `Points to redeem must be a multiple of 100 (minimum ${MIN_REDEEM_POINTS} pts)`,
     );
