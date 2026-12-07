@@ -51,6 +51,15 @@ const Navbar = () => {
   });
   const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [isVisualSearchOpen, setIsVisualSearchOpen] = useState(false);
+  const [isMobileView, setIsMobileView] = useState(
+    () => typeof window !== "undefined" && window.innerWidth <= 768
+  );
+
+  useEffect(() => {
+    const handleResize = () => setIsMobileView(window.innerWidth <= 768);
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
 
   const [user, setUser] = useState(null);
   const [cartCount, setCartCount] = useState(0);
@@ -636,6 +645,8 @@ const Navbar = () => {
               placeholder={
                 isOrdersPage
                   ? 'Search for "Cricket Bat"...'
+                  : isMobileView
+                  ? "Search 60+ sports & products"
                   : "Search for 60+ sports and 6,000+ products"
               }
             />

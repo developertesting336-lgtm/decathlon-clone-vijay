@@ -210,7 +210,7 @@
   height: 100%;
   display: block;
   object-fit: cover;
-  object-position: center;
+  object-position: top center;
   transition: transform 0.35s cubic-bezier(0.2, 0, 0, 1);
 }
 

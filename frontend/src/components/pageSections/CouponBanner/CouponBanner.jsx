@@ -184,6 +184,31 @@ const CouponBanner = ({ style } = {}) => {
           />
         ))}
       </div>
+
+      {/* Mobile-friendly readable coupon summary */}
+      <div className="coupon-banner-mobile-card" onClick={handleBannerClick}>
+        <div className="coupon-mobile-header">
+          <span className="coupon-mobile-badge">FIRST ORDER OFFER</span>
+          <strong>Get your first-order coupon!</strong>
+        </div>
+        <div className="coupon-mobile-tiers">
+          <div className="coupon-mobile-tier">
+            <span className="tier-off">₹100 OFF</span>
+            <span className="tier-min">Above ₹1,499</span>
+            <code className="tier-code">NC100</code>
+          </div>
+          <div className="coupon-mobile-tier">
+            <span className="tier-off">₹200 OFF</span>
+            <span className="tier-min">Above ₹2,499</span>
+            <code className="tier-code">NC200</code>
+          </div>
+          <div className="coupon-mobile-tier">
+            <span className="tier-off">₹300 OFF</span>
+            <span className="tier-min">Above ₹3,499</span>
+            <code className="tier-code">NC300</code>
+          </div>
+        </div>
+      </div>
     </section>
   );
 };

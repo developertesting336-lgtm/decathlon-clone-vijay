@@ -127,8 +127,6 @@ const Footer = () => {
           <h3>ABOUT</h3>
           <Link to="/stores">About Decathlon</Link>
           <Link to="/all-sports">Made In India</Link>
-          <Link to="/terms">Terms &amp; Conditions</Link>
-          <Link to="/privacy">Privacy Policy</Link>
           <Link to="/support/tickets/new">Contact Us</Link>
         </div>
       </div>

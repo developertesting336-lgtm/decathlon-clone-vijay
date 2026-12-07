@@ -770,15 +770,17 @@
 }
 
 /* RESPONSIVE DESIGN */
-@media (max-width: 480px) {
+@media (max-width: 768px) {
   .ai-chatbot-container {
-    bottom: 16px;
-    right: 16px;
+    bottom: 80px !important;
+    right: 12px !important;
   }
 
   .ai-chat-fab {
-    width: 52px;
-    height: 52px;
+    width: 48px !important;
+    height: 48px !important;
+    min-width: 48px !important;
+    min-height: 48px !important;
   }
 
   .ai-chat-window {

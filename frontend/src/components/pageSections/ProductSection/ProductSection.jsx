@@ -74,7 +74,7 @@ const ProductSection = ({
   };
 
   const formatPrice = (price) => {
-    return `₹${Number(price || 0).toLocaleString("en-IN")}`;
+    return `₹${Math.round(Number(price || 0)).toLocaleString("en-IN")}`;
   };
 
   const getRatingStars = (rating) => {
@@ -475,7 +475,9 @@ const ProductSection = ({
                           {getRatingStars(product.review || product.rating || 4.5)}
                         </span>
                         <span className="product-section__review-count review-count">
-                          {reviewCount || `${(product.review || 4.5).toFixed(1)}k`}
+                          {reviewCount
+                            ? `(${reviewCount} reviews)`
+                            : `(${Number(product.review || product.rating || 4.5).toFixed(1)})`}
                         </span>
                       </div>
 

@@ -92,14 +92,14 @@ const defaultMegaMenuData = {
         title: "Men Topwear",
         items: [
           "Athleisure",
-          "Cotton T-shirt",
-          "Polo T-shirt",
+          "Cotton T-Shirt",
+          "Polo T-Shirt",
           "Tank Tops",
           "Shirts",
           "Swim & Beach Tops",
           "Sweatshirts & Hoodies",
           "Fleeces & Pullovers",
-          "T-shirts Under 999",
+          "T-Shirts Under 999",
         ],
       },
       {
@@ -153,8 +153,8 @@ const defaultMegaMenuData = {
       {
         title: "Women Topwear",
         items: [
-          "T-shirts",
-          "Polo T-shirts",
+          "T-Shirts",
+          "Polo T-Shirts",
           "Tank Tops",
           "Crop Tops",
           "Sweatshirt & Hoodies",
@@ -211,11 +211,11 @@ const defaultMegaMenuData = {
     sections: [
       {
         title: "Boys Clothing",
-        items: ["T-shirts & Polos", "Shorts & Pants", "Jackets & Sweatshirts", "Swimwear"],
+        items: ["T-Shirts & Polos", "Shorts & Pants", "Jackets & Sweatshirts", "Swimwear"],
       },
       {
         title: "Girls Clothing",
-        items: ["T-shirts & Tops", "Leggings & Shorts", "Jackets", "Swimwear"],
+        items: ["T-Shirts & Tops", "Leggings & Shorts", "Jackets", "Swimwear"],
       },
       {
         title: "Kids Footwear",
