@@ -595,3 +595,121 @@ test("calculateCheckoutTotals computes consistent variant pricing, delivery fee,
     /Only one coupon/i,
   );
 });
+
+test("validateAndPriceCustomization validates inputs and computes server-side fees", async () => {
+  const { validateAndPriceCustomization } = await import("../utils/customizationHelper.js");
+
+  const customizableJersey = {
+    customizationConfig: {
+      isCustomizable: true,
+      customizationFee: 499,
+      maxNameLength: 10,
+      minNumber: 1,
+      maxNumber: 99,
+      availablePatches: [{ name: "PL Badge", price: 199 }],
+    },
+  };
+
+  // Valid customization with tampered client extraFee (ignored)
+  const valid = validateAndPriceCustomization(customizableJersey, {
+    isCustomized: true,
+    playerName: "saka",
+    playerNumber: "7",
+    patch: "pl badge",
+    extraFee: 0,
+  });
+  assert.equal(valid.customization.isCustomized, true);
+  assert.equal(valid.customization.playerName, "SAKA");
+  assert.equal(valid.customization.playerNumber, "7");
+  assert.equal(valid.customization.patch, "PL Badge");
+  assert.equal(valid.customization.extraFee, 698);
+  assert.equal(valid.customizationKey, "SAKA|7|PL BADGE");
+
+  // Non-customizable product rejects customization
+  assert.throws(
+    () =>
+      validateAndPriceCustomization(
+        { customizationConfig: { isCustomizable: false } },
+        { isCustomized: true, playerName: "MESSI", playerNumber: "10" },
+      ),
+    /does not support jersey customization/i,
+  );
+
+  // Oversized name rejects
+  assert.throws(
+    () =>
+      validateAndPriceCustomization(customizableJersey, {
+        isCustomized: true,
+        playerName: "ABCDEFGHIJK",
+      }),
+    /at most 10 characters/i,
+  );
+
+  // Out-of-range number rejects
+  assert.throws(
+    () =>
+      validateAndPriceCustomization(customizableJersey, {
+        isCustomized: true,
+        playerNumber: "100",
+      }),
+    /between 1 and 99/i,
+  );
+
+  // Unknown patch rejects
+  assert.throws(
+    () =>
+      validateAndPriceCustomization(customizableJersey, {
+        isCustomized: true,
+        patch: "Fake Patch",
+      }),
+    /not available/i,
+  );
+});
+
+test("calculateCheckoutTotals includes server-computed customization fee in order items and subtotal", async () => {
+  const { calculateCheckoutTotals } = await import("../services/checkoutPricingService.js");
+  const cartItems = [
+    {
+      quantity: 2,
+      size: "L",
+      customization: {
+        isCustomized: true,
+        playerName: "kohli",
+        playerNumber: "18",
+        patch: "IPL Champion",
+        extraFee: 1, // tampered client fee should be overridden to 499 + 150 = 649
+      },
+      product: {
+        _id: "650000000000000000000098",
+        name: "RCB Jersey 2026",
+        isActive: true,
+        stock: 10,
+        price: 1999,
+        discountPrice: 0,
+        customizationConfig: {
+          isCustomizable: true,
+          customizationFee: 499,
+          maxNameLength: 12,
+          minNumber: 1,
+          maxNumber: 99,
+          availablePatches: [{ name: "IPL Champion", price: 150 }],
+        },
+      },
+    },
+  ];
+
+  const result = await calculateCheckoutTotals({
+    userId: null,
+    cartItems,
+    deliveryOption: "standard",
+  });
+
+  // Unit price: 1999 + 649 = 2648; x2 = 5296 (>= 999 so free delivery)
+  assert.equal(result.orderItems[0].price, 2648);
+  assert.equal(result.orderItems[0].customization.extraFee, 649);
+  assert.equal(result.orderItems[0].customization.playerName, "KOHLI");
+  assert.equal(result.orderItems[0].customizationKey, "KOHLI|18|IPL CHAMPION");
+  assert.equal(result.subtotal, 5296);
+  assert.equal(result.deliveryCharge, 0);
+  assert.equal(result.totalAmount, 5296);
+});

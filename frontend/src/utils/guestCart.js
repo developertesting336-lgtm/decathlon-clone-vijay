@@ -24,7 +24,22 @@ export const saveGuestCart = (cartItems) => {
   }
 };
 
-export const addToGuestCart = (product, size = "", color = "", quantity = 1) => {
+const buildGuestCustomizationKey = (customization) => {
+  if (!customization || !customization.isCustomized) return "";
+  const n = String(customization.playerName || "").trim().toUpperCase();
+  const num = String(customization.playerNumber || "").trim();
+  const p = String(customization.patch || "").trim().toUpperCase();
+  if (!n && !num && !p) return "";
+  return `${n}|${num}|${p}`;
+};
+
+export const addToGuestCart = (
+  product,
+  size = "",
+  color = "",
+  quantity = 1,
+  customization = null,
+) => {
   if (!product || !product._id) {
     return { success: false, message: "Invalid product" };
   }
@@ -37,11 +52,29 @@ export const addToGuestCart = (product, size = "", color = "", quantity = 1) => 
     return { success: false, message: "Product is currently out of stock" };
   }
 
+  const customizationKey = buildGuestCustomizationKey(customization);
+  const normalizedCustomization = customizationKey
+    ? {
+        isCustomized: true,
+        playerName: String(customization.playerName || "").trim().toUpperCase(),
+        playerNumber: String(customization.playerNumber || "").trim(),
+        patch: String(customization.patch || "").trim(),
+        extraFee: Math.max(0, Number(customization.extraFee || 0)),
+      }
+    : {
+        isCustomized: false,
+        playerName: "",
+        playerNumber: "",
+        patch: "",
+        extraFee: 0,
+      };
+
   const items = getGuestCart();
   const existingIndex = items.findIndex(
     (item) =>
       String(item.productId || item.product?._id) === pId &&
-      String(item.size || "") === String(size || "")
+      String(item.size || "") === String(size || "") &&
+      String(item.customizationKey || "") === customizationKey
   );
 
   if (existingIndex > -1) {
@@ -73,6 +106,8 @@ export const addToGuestCart = (product, size = "", color = "", quantity = 1) => 
       size: size || "",
       color: color || "",
       quantity: Math.min(stock, addQty),
+      customization: normalizedCustomization,
+      customizationKey,
     });
   }
 
@@ -80,25 +115,26 @@ export const addToGuestCart = (product, size = "", color = "", quantity = 1) => 
   return { success: true, message: "Added to cart successfully!" };
 };
 
-export const updateGuestCartQuantity = (productId, size = "", newQty = 1) => {
+export const updateGuestCartQuantity = (
+  productId,
+  size = "",
+  newQty = 1,
+  customizationKey = undefined,
+) => {
   const pId = String(productId);
   const qty = Number(newQty);
   let items = getGuestCart();
 
+  const matchesItem = (item) =>
+    String(item.productId || item.product?._id) === pId &&
+    String(item.size || "") === String(size || "") &&
+    (customizationKey === undefined ||
+      String(item.customizationKey || "") === String(customizationKey || ""));
+
   if (qty <= 0) {
-    items = items.filter(
-      (item) =>
-        !(
-          String(item.productId || item.product?._id) === pId &&
-          String(item.size || "") === String(size || "")
-        )
-    );
+    items = items.filter((item) => !matchesItem(item));
   } else {
-    const index = items.findIndex(
-      (item) =>
-        String(item.productId || item.product?._id) === pId &&
-        String(item.size || "") === String(size || "")
-    );
+    const index = items.findIndex(matchesItem);
     if (index > -1) {
       const stock = Number(items[index].product?.stock ?? 99);
       items[index].quantity = Math.min(stock, qty);
@@ -109,24 +145,34 @@ export const updateGuestCartQuantity = (productId, size = "", newQty = 1) => {
   return items;
 };
 
-export const updateGuestCartSize = (productId, oldSize = "", newSize = "") => {
+export const updateGuestCartSize = (
+  productId,
+  oldSize = "",
+  newSize = "",
+  customizationKey = undefined,
+) => {
   const pId = String(productId);
   const items = getGuestCart();
 
   const itemToUpdateIndex = items.findIndex(
     (item) =>
       String(item.productId || item.product?._id) === pId &&
-      String(item.size || "") === String(oldSize || "")
+      String(item.size || "") === String(oldSize || "") &&
+      (customizationKey === undefined ||
+        String(item.customizationKey || "") === String(customizationKey || ""))
   );
 
   if (itemToUpdateIndex === -1) return items;
 
-  // Check if target item with newSize already exists
+  const targetKey = String(items[itemToUpdateIndex].customizationKey || "");
+
+  // Check if target item with newSize AND same customizationKey already exists
   const existingTargetIndex = items.findIndex(
     (item, idx) =>
       idx !== itemToUpdateIndex &&
       String(item.productId || item.product?._id) === pId &&
-      String(item.size || "") === String(newSize || "")
+      String(item.size || "") === String(newSize || "") &&
+      String(item.customizationKey || "") === targetKey
   );
 
   if (existingTargetIndex > -1) {
@@ -146,13 +192,19 @@ export const updateGuestCartSize = (productId, oldSize = "", newSize = "") => {
   return items;
 };
 
-export const removeFromGuestCart = (productId, size = "") => {
+export const removeFromGuestCart = (
+  productId,
+  size = "",
+  customizationKey = undefined,
+) => {
   const pId = String(productId);
   const items = getGuestCart().filter(
     (item) =>
       !(
         String(item.productId || item.product?._id) === pId &&
-        String(item.size || "") === String(size || "")
+        String(item.size || "") === String(size || "") &&
+        (customizationKey === undefined ||
+          String(item.customizationKey || "") === String(customizationKey || ""))
       )
   );
   saveGuestCart(items);

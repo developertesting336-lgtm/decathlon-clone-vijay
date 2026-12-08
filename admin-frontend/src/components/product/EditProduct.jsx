@@ -13,6 +13,9 @@ import api from "../../api/axios";
 import RichTextEditor, { stripHtmlTags } from "./RichTextEditor";
 import BrandSelect from "./BrandSelect";
 import VariantMatrix, { buildVariantCombinations } from "./VariantMatrix";
+import FanGearCustomizationSection, {
+  DEFAULT_CUSTOMIZATION_CONFIG,
+} from "./FanGearCustomizationSection";
 import {
   ALLOWED_IMAGE_ACCEPT,
   computeSyncedPricing,
@@ -65,7 +68,17 @@ const EditProduct = () => {
     status: "active",
     publishAt: "",
     unpublishAt: "",
+    sport: "",
+    league: "",
+    team: "",
+    merchType: "",
+    kitType: "",
+    season: "",
   });
+
+  const [customizationConfig, setCustomizationConfig] = useState(
+    DEFAULT_CUSTOMIZATION_CONFIG,
+  );
 
   const [variants, setVariants] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -197,6 +210,26 @@ const EditProduct = () => {
           status: derivedStatus,
           publishAt: toLocalInput(product.publishAt),
           unpublishAt: toLocalInput(product.unpublishAt),
+          sport: product.sport || "",
+          league: product.league || "",
+          team: product.team || "",
+          merchType: product.merchType || "",
+          kitType: product.kitType || "",
+          season: product.season || "",
+        });
+
+        setCustomizationConfig({
+          ...DEFAULT_CUSTOMIZATION_CONFIG,
+          ...(product.customizationConfig || {}),
+          previewConfig: {
+            ...DEFAULT_CUSTOMIZATION_CONFIG.previewConfig,
+            ...(product.customizationConfig?.previewConfig || {}),
+          },
+          availablePatches: Array.isArray(
+            product.customizationConfig?.availablePatches,
+          )
+            ? product.customizationConfig.availablePatches
+            : [],
         });
 
         setExistingImages(product.images || []);
@@ -375,6 +408,13 @@ const EditProduct = () => {
         formData.unpublishAt ? new Date(formData.unpublishAt).toISOString() : ""
       );
       data.append("gender", formData.gender || "Unisex");
+      data.append("sport", (formData.sport || "").trim());
+      data.append("league", (formData.league || "").trim());
+      data.append("team", (formData.team || "").trim());
+      data.append("merchType", formData.merchType || "");
+      data.append("kitType", formData.kitType || "");
+      data.append("season", (formData.season || "").trim());
+      data.append("customizationConfig", JSON.stringify(customizationConfig));
 
       if (formData.size.trim()) {
         formData.size
@@ -795,6 +835,13 @@ const EditProduct = () => {
             )}
           </div>
         </section>
+
+        <FanGearCustomizationSection
+          formData={formData}
+          onFieldChange={handleChange}
+          customizationConfig={customizationConfig}
+          onCustomizationChange={setCustomizationConfig}
+        />
 
         {/* EXISTING IMAGES */}
         <section className="form-section">

@@ -40,7 +40,11 @@ const getProductId = (item) => getProduct(item)?._id?.toString();
 const getQuantity = (item) => Number(item?.quantity || 1);
 const getSellingPrice = (item) => {
   const product = getProduct(item);
-  return Number(product.discountPrice || product.price || 0);
+  const base = Number(product.discountPrice || product.price || 0);
+  const extra = item?.customization?.isCustomized
+    ? Math.max(0, Number(item.customization.extraFee || 0))
+    : 0;
+  return base + extra;
 };
 const getMRP = (item) => Number(getProduct(item).price || 0);
 
@@ -212,6 +216,15 @@ const Cart = () => {
     );
   }, [cartItems]);
 
+  const totalCustomizationFee = useMemo(() => {
+    return cartItems.reduce((total, item) => {
+      const fee = item?.customization?.isCustomized
+        ? Math.max(0, Number(item.customization.extraFee || 0))
+        : 0;
+      return total + fee * getQuantity(item);
+    }, 0);
+  }, [cartItems]);
+
   const totalAmount = useMemo(() => {
     return cartItems.reduce(
       (total, item) => total + getSellingPrice(item) * getQuantity(item),
@@ -219,7 +232,10 @@ const Cart = () => {
     );
   }, [cartItems]);
 
-  const totalSavings = totalMRP - totalAmount;
+  const totalSavings = Math.max(
+    0,
+    totalMRP - Math.max(0, totalAmount - totalCustomizationFee),
+  );
 
   const couponDiscount = appliedCoupon
     ? Number(appliedCoupon.discount || 0)
@@ -295,7 +311,12 @@ const Cart = () => {
     }
     const token = localStorage.getItem("token");
     if (!token) {
-      updateGuestCartQuantity(productId, item?.size || "", getQuantity(item) + 1);
+      updateGuestCartQuantity(
+        productId,
+        item?.size || "",
+        getQuantity(item) + 1,
+        item?.customizationKey || "",
+      );
       setCartItems(getGuestCart());
       return;
     }
@@ -306,6 +327,7 @@ const Cart = () => {
         {
           quantity: getQuantity(item) + 1,
           size: item?.size || "",
+          cartItemId: item?._id,
         },
         getAuthConfig(),
       );
@@ -330,7 +352,12 @@ const Cart = () => {
     }
     const token = localStorage.getItem("token");
     if (!token) {
-      updateGuestCartQuantity(productId, item?.size || "", quantity - 1);
+      updateGuestCartQuantity(
+        productId,
+        item?.size || "",
+        quantity - 1,
+        item?.customizationKey || "",
+      );
       setCartItems(getGuestCart());
       return;
     }
@@ -341,6 +368,7 @@ const Cart = () => {
         {
           quantity: quantity - 1,
           size: item?.size || "",
+          cartItemId: item?._id,
         },
         getAuthConfig(),
       );
@@ -408,9 +436,10 @@ const Cart = () => {
       return;
     }
     const size = item?.size || "";
+    const cKey = item?.customizationKey || "";
     const token = localStorage.getItem("token");
     if (!token) {
-      removeFromGuestCart(productId, size);
+      removeFromGuestCart(productId, size, cKey);
       setCartItems(getGuestCart());
       toast.success("Product removed from cart");
       return;
@@ -418,15 +447,17 @@ const Cart = () => {
     try {
       setRemovingProduct(productId);
       await api.delete(
-        `/cart/${productId}?size=${encodeURIComponent(size)}`,
+        `/cart/${productId}?size=${encodeURIComponent(size)}&customizationKey=${encodeURIComponent(cKey)}${item?._id ? `&cartItemId=${encodeURIComponent(item._id)}` : ""}`,
         getAuthConfig(),
       );
       setCartItems((prev) =>
         prev.filter(
           (cartItem) =>
             !(
-              getProductId(cartItem) === productId &&
-              (cartItem?.size || "") === size
+              (item?._id && cartItem?._id === item._id) ||
+              (getProductId(cartItem) === productId &&
+                (cartItem?.size || "") === size &&
+                (cartItem?.customizationKey || "") === cKey)
             ),
         ),
       );
@@ -701,9 +732,17 @@ const Cart = () => {
                   return (
                     <article
                       className="cart-item"
-                      key={`${productId}-${item?.size || "no-size"}`}
+                      key={
+                        item?._id ||
+                        `${productId}-${item?.size || "no-size"}-${item?.customizationKey || "std"}`
+                      }
                     >
-                      <div className="cart-item-image">
+                      <div
+                        className="cart-item-image"
+                        onClick={() => productId && navigate(`/product/${productId}`)}
+                        style={{ cursor: productId ? "pointer" : "default" }}
+                        title="View product details"
+                      >
                         {image ? (
                           <img
                             src={getImageUrl(image)}
@@ -715,10 +754,47 @@ const Cart = () => {
                       </div>
 
                       <div className="cart-item-details">
-                        <div className="cart-item-heading">
+                        <div
+                          className="cart-item-heading"
+                          onClick={() => productId && navigate(`/product/${productId}`)}
+                          style={{ cursor: productId ? "pointer" : "default" }}
+                          title="View product details"
+                        >
                           <span className="cart-item-brand">{brand}</span>
                           <h3 className="cart-item-name">{displayName || product?.name}</h3>
                         </div>
+
+                        {item?.customization?.isCustomized && (
+                          <div
+                            style={{
+                              margin: "6px 0 8px",
+                              padding: "6px 10px",
+                              borderRadius: "6px",
+                              background: "#eff6ff",
+                              border: "1px solid #bfdbfe",
+                              fontSize: "12px",
+                              color: "#1e40af",
+                              display: "inline-flex",
+                              flexWrap: "wrap",
+                              gap: "8px",
+                              fontWeight: 600,
+                            }}
+                          >
+                            <span>Custom Jersey</span>
+                            {item.customization.playerName && (
+                              <span>Name: {item.customization.playerName}</span>
+                            )}
+                            {item.customization.playerNumber && (
+                              <span>#{item.customization.playerNumber}</span>
+                            )}
+                            {item.customization.patch && (
+                              <span>Patch: {item.customization.patch}</span>
+                            )}
+                            <span>
+                              (+₹{Number(item.customization.extraFee || 0).toLocaleString("en-IN")})
+                            </span>
+                          </div>
+                        )}
 
                         <div className="cart-item-controls-row">
                           {item?.size && (
@@ -881,6 +957,13 @@ const Cart = () => {
                   <div className="summary-row summary-saving">
                     <span>Discount on MRP</span>
                     <strong>-{formatPrice(totalSavings)}</strong>
+                  </div>
+                )}
+
+                {totalCustomizationFee > 0 && (
+                  <div className="summary-row">
+                    <span>Jersey Customisation</span>
+                    <strong>+{formatPrice(totalCustomizationFee)}</strong>
                   </div>
                 )}
 

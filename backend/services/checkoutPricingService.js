@@ -7,6 +7,7 @@ import {
 } from "../controllers/couponController.js";
 import { validateGiftCardForRedemption } from "./giftCardService.js";
 import { resolveItemUnitPrice } from "../utils/pricingHelper.js";
+import { validateAndPriceCustomization } from "../utils/customizationHelper.js";
 
 /**
  * Single source of truth for checkout totals used by both
@@ -49,7 +50,17 @@ export const calculateCheckoutTotals = async ({
       throw err;
     }
 
-    const finalPrice = resolveItemUnitPrice(product, item);
+    const { customization, customizationKey } = validateAndPriceCustomization(
+      product,
+      item.customization,
+    );
+    const normalizedItem = {
+      ...(typeof item.toObject === "function" ? item.toObject() : item),
+      customization,
+      customizationKey,
+    };
+
+    const finalPrice = resolveItemUnitPrice(product, normalizedItem);
     subtotal += finalPrice * item.quantity;
 
     orderItems.push({
@@ -60,6 +71,8 @@ export const calculateCheckoutTotals = async ({
       quantity: item.quantity,
       size: item.size || "",
       color: item.color || "",
+      customization,
+      customizationKey,
     });
   }
 

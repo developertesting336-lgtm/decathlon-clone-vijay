@@ -3,6 +3,7 @@ import express from "express";
 import {
   createProduct,
   getProducts,
+  getFanGearFacets,
   getProductById,
   getPriceHistory,
   updateProduct,
@@ -58,6 +59,7 @@ const uploadProductImages = (req, res, next) => {
   });
 };
 
+router.get("/fan-gear/facets", cacheResponse("products", 300), getFanGearFacets);
 router.get("/:productId/related", cacheResponse("products", 300), getRelatedProducts);
 router.get("/:id/price-history", getPriceHistory);
 

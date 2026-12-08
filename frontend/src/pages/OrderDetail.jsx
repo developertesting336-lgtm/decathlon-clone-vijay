@@ -408,10 +408,39 @@ const OrderDetail = () => {
               <FiPackage /> Price Details
             </div>
             <div className="order-price-breakdown">
-              <div className="price-row">
-                <span>List Price (Items Total)</span>
-                <span>{formatPrice(order.subtotal || order.totalAmount)}</span>
-              </div>
+              {(() => {
+                const customFeeTotal = (order.orderItems || []).reduce(
+                  (sum, it) =>
+                    sum +
+                    (it?.customization?.isCustomized
+                      ? Math.max(0, Number(it.customization.extraFee || 0))
+                      : 0) *
+                      Number(it.quantity || 1),
+                  0,
+                );
+                const rawSubtotal = Number(order.subtotal || order.totalAmount || 0);
+                const baseItemsPrice =
+                  customFeeTotal > 0 ? Math.max(0, rawSubtotal - customFeeTotal) : rawSubtotal;
+
+                return (
+                  <>
+                    <div className="price-row">
+                      <span>
+                        {customFeeTotal > 0
+                          ? "Items Base Price"
+                          : "List Price (Items Total)"}
+                      </span>
+                      <span>{formatPrice(baseItemsPrice)}</span>
+                    </div>
+                    {customFeeTotal > 0 && (
+                      <div className="price-row">
+                        <span>Jersey Customisation</span>
+                        <span>+ {formatPrice(customFeeTotal)}</span>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
               <div className="price-row">
                 <span>Delivery Fee</span>
                 <span className="price-free">
@@ -560,6 +589,37 @@ const OrderDetail = () => {
                           </span>
                         )}
                       </div>
+                      {item.customization?.isCustomized && (
+                        <div
+                          style={{
+                            marginTop: "6px",
+                            padding: "5px 9px",
+                            borderRadius: "6px",
+                            background: "#eff6ff",
+                            border: "1px solid #bfdbfe",
+                            fontSize: "12px",
+                            color: "#1e40af",
+                            display: "inline-flex",
+                            flexWrap: "wrap",
+                            gap: "8px",
+                            fontWeight: 600,
+                          }}
+                        >
+                          <span>Custom Print:</span>
+                          {item.customization.playerName && (
+                            <span>{item.customization.playerName}</span>
+                          )}
+                          {item.customization.playerNumber && (
+                            <span>#{item.customization.playerNumber}</span>
+                          )}
+                          {item.customization.patch && (
+                            <span>• {item.customization.patch}</span>
+                          )}
+                          <span>
+                            (+₹{Number(item.customization.extraFee || 0).toLocaleString("en-IN")})
+                          </span>
+                        </div>
+                      )}
                       <div className="flipkart-item-price-tag">
                         {formatPrice(item.price * item.quantity)}
                         {item.quantity > 1 && (

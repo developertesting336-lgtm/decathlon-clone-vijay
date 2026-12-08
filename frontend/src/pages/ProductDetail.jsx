@@ -37,6 +37,7 @@ import NotifyMe from "../components/NotifyMe/NotifyMe";
 import PriceHistoryChart from "../components/PriceHistoryChart/PriceHistoryChart";
 import VirtualTryOnModal from "../components/VirtualTryOn/VirtualTryOnModal";
 import FittingRoomModal from "../components/FittingRoomModal/FittingRoomModal";
+import JerseyCustomizer from "../components/JerseyCustomizer/JerseyCustomizer";
 import { useDeliveryLocation } from "../utils/deliveryLocation";
 import "../styles/ProductDetail.css";
 
@@ -149,6 +150,12 @@ const ProductDetail = () => {
   // Selection states
   const [selectedColor, setSelectedColor] = useState("");
   const [selectedSize, setSelectedSize] = useState("");
+  const [jerseyCustomization, setJerseyCustomization] = useState({
+    isCustomized: false,
+    playerName: "",
+    playerNumber: "",
+    patch: "",
+  });
   const [addingToCart, setAddingToCart] = useState(false);
   const [priceComparison, setPriceComparison] = useState(null);
   const [showPriceHistoryModal, setShowPriceHistoryModal] = useState(false);
@@ -389,6 +396,13 @@ const ProductDetail = () => {
         } else {
           setSelectedSize("");
         }
+
+        setJerseyCustomization({
+          isCustomized: false,
+          playerName: "",
+          playerNumber: "",
+          patch: "",
+        });
       } catch (err) {
         console.error("Fetch Product Detail Error:", err);
         setError(err.response?.data?.message || "Failed to load product");
@@ -650,6 +664,47 @@ const ProductDetail = () => {
       return;
     }
 
+    let customizationPayload = null;
+    if (
+      targetProduct?._id === product?._id &&
+      product?.customizationConfig?.isCustomizable &&
+      jerseyCustomization.isCustomized
+    ) {
+      const pName = String(jerseyCustomization.playerName || "").trim().toUpperCase();
+      const pNum = String(jerseyCustomization.playerNumber || "").trim();
+      const pPatch = String(jerseyCustomization.patch || "").trim();
+
+      if (!pName && !pNum && !pPatch) {
+        toast.error("Please enter a Player Name, Squad Number, or select a Patch");
+        return;
+      }
+
+      const cfg = product.customizationConfig;
+      if (pNum) {
+        const numVal = Number(pNum);
+        const minNum = cfg.minNumber !== undefined ? Number(cfg.minNumber) : 1;
+        const maxNum = cfg.maxNumber !== undefined ? Number(cfg.maxNumber) : 99;
+        if (Number.isNaN(numVal) || numVal < minNum || numVal > maxNum) {
+          toast.error(`Squad number must be between ${minNum} and ${maxNum}`);
+          return;
+        }
+      }
+
+      const patchObj = (cfg.availablePatches || []).find(
+        (p) => p.name.toLowerCase() === pPatch.toLowerCase(),
+      );
+      const baseFee = pName || pNum ? Number(cfg.customizationFee || 0) : 0;
+      const patchFee = patchObj ? Number(patchObj.price || 0) : 0;
+
+      customizationPayload = {
+        isCustomized: true,
+        playerName: pName,
+        playerNumber: pNum,
+        patch: pPatch,
+        extraFee: baseFee + patchFee,
+      };
+    }
+
     const token = localStorage.getItem("token");
     if (!token) {
       const res = addToGuestCart(
@@ -657,6 +712,7 @@ const ProductDetail = () => {
         targetSize || "",
         targetColor || "",
         1,
+        customizationPayload,
       );
       if (res.success) {
         toast.success(res.message);
@@ -675,6 +731,7 @@ const ProductDetail = () => {
           quantity: 1,
           size: targetSize || "",
           color: targetColor || "",
+          ...(customizationPayload ? { customization: customizationPayload } : {}),
         },
         {
           headers: {
@@ -1105,6 +1162,23 @@ const ProductDetail = () => {
                 </button>
               )}
             </div>
+
+            {/* Jersey Customization Builder */}
+            {product.customizationConfig?.isCustomizable && (
+              <JerseyCustomizer
+                product={product}
+                basePrice={Number(product.discountPrice || product.price || 0)}
+                value={jerseyCustomization}
+                onChange={setJerseyCustomization}
+                previewImageUrl={
+                  images[0]
+                    ? getImageUrl(images[0])
+                    : product.image
+                      ? getImageUrl(product.image)
+                      : ""
+                }
+              />
+            )}
 
             {/* Action Buttons: Wishlist + Add to Cart OR Notify Me When Available */}
             {Number(product.stock || 0) <= 0 ? (

@@ -765,11 +765,15 @@ const Payment = () => {
                 : null)
             : null;
         const basePrice = Number(prod.discountPrice || prod.price || 0);
-        const price =
+        const variantOrBasePrice =
           matchedVariant && Number(matchedVariant.price) > 0
             ? Number(matchedVariant.price)
             : basePrice;
-        const mrp = Number(prod.price || price || 0);
+        const customExtra = item?.customization?.isCustomized
+          ? Math.max(0, Number(item.customization.extraFee || 0))
+          : 0;
+        const price = variantOrBasePrice + customExtra;
+        const mrp = Number(prod.price || variantOrBasePrice || 0);
         subtotal += price * (item.quantity || 1);
         totalMRP += mrp * (item.quantity || 1);
         return {
@@ -781,6 +785,7 @@ const Payment = () => {
           quantity: item.quantity || 1,
           size: item.size || "",
           color: item.color || "",
+          customization: item.customization || null,
         };
       });
 
@@ -794,7 +799,16 @@ const Payment = () => {
         couponDiscount = Number(coupon.discountAmount || 0);
       }
 
-      const discount = Math.max(0, totalMRP - subtotal);
+      const customFeeTotal = orderItems.reduce(
+        (sum, it) =>
+          sum +
+          (it?.customization?.isCustomized
+            ? Math.max(0, Number(it.customization.extraFee || 0))
+            : 0) *
+            Number(it.quantity || 1),
+        0,
+      );
+      const discount = Math.max(0, totalMRP - Math.max(0, subtotal - customFeeTotal));
       const totalAmount = Math.max(0, subtotal - couponDiscount + deliveryCharge);
 
       setOrder({
@@ -1917,6 +1931,24 @@ const Payment = () => {
                     <strong className="payment-discount-val">-{formatPrice(discount)}</strong>
                   </div>
                 )}
+
+                {(() => {
+                  const customFeeTotal = orderItems.reduce(
+                    (sum, it) =>
+                      sum +
+                      (it?.customization?.isCustomized
+                        ? Math.max(0, Number(it.customization.extraFee || 0))
+                        : 0) *
+                        Number(it.quantity || 1),
+                    0,
+                  );
+                  return customFeeTotal > 0 ? (
+                    <div className="payment-summary-row">
+                      <span>Jersey Customisation</span>
+                      <strong>+{formatPrice(customFeeTotal)}</strong>
+                    </div>
+                  ) : null;
+                })()}
 
                 {couponCode && couponDiscount > 0 && (
                   <div className="payment-summary-row coupon-row">

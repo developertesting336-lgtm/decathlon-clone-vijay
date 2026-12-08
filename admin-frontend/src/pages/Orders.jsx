@@ -631,6 +631,16 @@ const Orders = () => {
         <tr>
           <td style="padding:8px;border-bottom:1px solid #e2e8f0;">${item.name || "Item"}${
           item.size ? ` (Size: ${item.size})` : ""
+        }${
+          item.customization?.isCustomized
+            ? `<div style="font-size:12px;color:#1d4ed8;margin-top:2px;">Custom Print: ${
+                item.customization.playerName ? `Name: ${item.customization.playerName}` : ""
+              }${
+                item.customization.playerNumber ? ` #${item.customization.playerNumber}` : ""
+              }${
+                item.customization.patch ? ` • Patch: ${item.customization.patch}` : ""
+              } (+₹${Number(item.customization.extraFee || 0).toLocaleString("en-IN")})</div>`
+            : ""
         }</td>
           <td style="padding:8px;border-bottom:1px solid #e2e8f0;text-align:center;">${
             item.quantity || 1
@@ -3244,6 +3254,37 @@ const Orders = () => {
                         {item.size && <span>Size: {item.size}</span>}
                         {item.color && <span>Color: {item.color}</span>}
                       </div>
+                      {item.customization?.isCustomized && (
+                        <div
+                          style={{
+                            marginTop: "6px",
+                            padding: "6px 10px",
+                            borderRadius: "6px",
+                            background: "#eff6ff",
+                            border: "1px solid #bfdbfe",
+                            fontSize: "12px",
+                            color: "#1e40af",
+                            display: "inline-flex",
+                            flexWrap: "wrap",
+                            gap: "10px",
+                            fontWeight: 600,
+                          }}
+                        >
+                          <span>CUSTOM JERSEY</span>
+                          {item.customization.playerName && (
+                            <span>Name: {item.customization.playerName}</span>
+                          )}
+                          {item.customization.playerNumber && (
+                            <span>#{item.customization.playerNumber}</span>
+                          )}
+                          {item.customization.patch && (
+                            <span>Patch: {item.customization.patch}</span>
+                          )}
+                          <span>
+                            +₹{Number(item.customization.extraFee || 0).toLocaleString("en-IN")}
+                          </span>
+                        </div>
+                      )}
                     </div>
                     <strong className="order-item-price">
                       ₹

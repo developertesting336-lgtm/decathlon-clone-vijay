@@ -2,6 +2,10 @@ import Cart from "../models/cart.js";
 import Product from "../models/Product.js";
 import Offer from "../models/Offer.js";
 import { calculateBestOfferForProduct, syncOfferStatuses } from "./offerController.js";
+import { validateAndPriceCustomization } from "../utils/customizationHelper.js";
+
+const CART_PRODUCT_SELECT =
+  "name description price discountPrice images brand stock size color variants customizationConfig league team merchType";
 
 /*
 ========================================
@@ -11,7 +15,7 @@ ADD TO CART
 
 const addToCart = async (req, res) => {
   try {
-    const { productId, quantity = 1, size = "" } = req.body;
+    const { productId, quantity = 1, size = "", customization } = req.body;
 
     /*
     ========================================
@@ -74,6 +78,15 @@ const addToCart = async (req, res) => {
       });
     }
 
+    let customData;
+    try {
+      customData = validateAndPriceCustomization(product, customization);
+    } catch (customErr) {
+      return res.status(customErr.statusCode || 400).json({
+        message: customErr.message || "Invalid jersey customization",
+      });
+    }
+
     /*
     ========================================
     FIND USER CART
@@ -99,6 +112,8 @@ const addToCart = async (req, res) => {
             product: productId,
             quantity: Number(quantity),
             size,
+            customization: customData.customization,
+            customizationKey: customData.customizationKey,
           },
         ],
       });
@@ -112,12 +127,13 @@ const addToCart = async (req, res) => {
       const existingItem = cart.items.find(
         (item) =>
           item.product.toString() === productId &&
-          (item.size || "") === (size || ""),
+          (item.size || "") === (size || "") &&
+          (item.customizationKey || "") === customData.customizationKey,
       );
 
       /*
       ======================================
-      SAME PRODUCT + SAME SIZE
+      SAME PRODUCT + SAME SIZE + SAME CUSTOMIZATION
       ======================================
       */
 
@@ -134,7 +150,7 @@ const addToCart = async (req, res) => {
       } else {
         /*
         ====================================
-        SAME PRODUCT + DIFFERENT SIZE
+        NEW LINE ITEM (DIFFERENT SIZE OR CUSTOMIZATION)
         ====================================
         */
 
@@ -142,6 +158,8 @@ const addToCart = async (req, res) => {
           product: productId,
           quantity: Number(quantity),
           size,
+          customization: customData.customization,
+          customizationKey: customData.customizationKey,
         });
       }
 
@@ -158,7 +176,7 @@ const addToCart = async (req, res) => {
       path: "items.product",
 
       select:
-        "name description price discountPrice images brand stock size color variants",
+        CART_PRODUCT_SELECT,
     });
 
     return res.status(200).json({
@@ -189,7 +207,7 @@ const getCart = async (req, res) => {
       path: "items.product",
 
       select:
-        "name description price discountPrice images brand stock size color variants",
+        CART_PRODUCT_SELECT,
     });
 
     /*
@@ -390,7 +408,8 @@ const updateCartQuantity = async (req, res) => {
             (item.product?.toString() === productId ||
               item.product?._id?.toString() === productId) &&
             (item.size || "").trim().toLowerCase() ===
-              targetNewSize.trim().toLowerCase(),
+              targetNewSize.trim().toLowerCase() &&
+            (item.customizationKey || "") === (oldItem.customizationKey || ""),
         );
 
         if (existingNewItem) {
@@ -443,7 +462,7 @@ const updateCartQuantity = async (req, res) => {
       const updatedCart = await Cart.findById(cart._id).populate({
         path: "items.product",
         select:
-          "name description price discountPrice images brand stock size color variants",
+          CART_PRODUCT_SELECT,
       });
 
       return res.status(200).json({
@@ -514,7 +533,7 @@ const updateCartQuantity = async (req, res) => {
     const updatedCart = await Cart.findById(cart._id).populate({
       path: "items.product",
       select:
-        "name description price discountPrice images brand stock size color variants",
+        CART_PRODUCT_SELECT,
     });
 
     return res.status(200).json({
@@ -540,7 +559,7 @@ const removeFromCart = async (req, res) => {
   try {
     const { productId } = req.params;
 
-    const { size = "", cartItemId } = req.query;
+    const { size = "", cartItemId, customizationKey } = req.query;
 
     if (!productId) {
       return res.status(400).json({
@@ -568,7 +587,11 @@ const removeFromCart = async (req, res) => {
         item.product?.toString() === productId ||
         item.product?._id?.toString() === productId;
       const sizeMatch = (item.size || "").trim().toLowerCase() === targetSize;
-      return prodMatch && sizeMatch;
+      const keyMatch =
+        customizationKey !== undefined
+          ? (item.customizationKey || "") === String(customizationKey)
+          : true;
+      return prodMatch && sizeMatch && keyMatch;
     });
 
     if (itemIndex === -1) {
@@ -600,7 +623,7 @@ const removeFromCart = async (req, res) => {
       path: "items.product",
 
       select:
-        "name description price discountPrice images brand stock size color variants",
+        CART_PRODUCT_SELECT,
     });
 
     return res.status(200).json({
@@ -666,7 +689,7 @@ const syncCart = async (req, res) => {
     if (!Array.isArray(items) || items.length === 0) {
       const cart = await Cart.findOne({ user: req.user.id }).populate({
         path: 'items.product',
-        select: 'name description price discountPrice images brand stock size color variants',
+        select: CART_PRODUCT_SELECT,
       });
       return res.status(200).json({
         message: 'No guest items to sync',
@@ -692,8 +715,27 @@ const syncCart = async (req, res) => {
       const itemSize = item.size || '';
       const addQty = Math.max(1, Number(item.quantity || 1));
 
+      let customData = {
+        customization: {
+          isCustomized: false,
+          playerName: '',
+          playerNumber: '',
+          patch: '',
+          extraFee: 0,
+        },
+        customizationKey: '',
+      };
+      try {
+        customData = validateAndPriceCustomization(product, item.customization);
+      } catch (_customErr) {
+        // Ignore invalid customization during guest cart sync
+      }
+
       const existingItemIndex = cart.items.findIndex(
-        (ci) => ci.product.toString() === pId.toString() && (ci.size || '') === itemSize
+        (ci) =>
+          ci.product.toString() === pId.toString() &&
+          (ci.size || '') === itemSize &&
+          (ci.customizationKey || '') === customData.customizationKey
       );
 
       if (existingItemIndex > -1) {
@@ -706,6 +748,8 @@ const syncCart = async (req, res) => {
           product: pId,
           quantity: finalQty,
           size: itemSize,
+          customization: customData.customization,
+          customizationKey: customData.customizationKey,
         });
       }
     }

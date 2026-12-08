@@ -325,6 +325,58 @@ const normalizeVariants = (raw, fallbackPrice = 0) => {
     .filter((v) => v.color || v.size);
 };
 
+const normalizeCustomizationConfig = (rawConfig) => {
+  if (!rawConfig) return undefined;
+  let parsed = rawConfig;
+  if (typeof rawConfig === "string") {
+    try {
+      parsed = JSON.parse(rawConfig);
+    } catch {
+      return undefined;
+    }
+  }
+  if (typeof parsed !== "object" || parsed === null) return undefined;
+
+  const patches = Array.isArray(parsed.availablePatches)
+    ? parsed.availablePatches
+        .filter((p) => p && String(p.name || "").trim())
+        .map((p) => ({
+          name: String(p.name).trim(),
+          price: Math.max(0, Number(p.price || 0)),
+          image: String(p.image || "").trim(),
+        }))
+    : [];
+
+  return {
+    isCustomizable: parsed.isCustomizable === true || parsed.isCustomizable === "true",
+    customizationFee: Math.max(0, Number(parsed.customizationFee || 0)),
+    maxNameLength: Math.min(20, Math.max(1, Number(parsed.maxNameLength || 12))),
+    minNumber: Math.max(0, Number(parsed.minNumber ?? 1)),
+    maxNumber: Math.min(999, Math.max(0, Number(parsed.maxNumber ?? 99))),
+    availablePatches: patches,
+    previewConfig: {
+      backImage: String(parsed.previewConfig?.backImage || "").trim(),
+      textColor: String(parsed.previewConfig?.textColor || "#FFFFFF").trim(),
+      fontStyle: String(parsed.previewConfig?.fontStyle || "athletic").trim(),
+    },
+  };
+};
+
+const buildMultiRegexFilter = (rawParam) => {
+  if (!rawParam) return null;
+  const parts = String(rawParam)
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return null;
+  if (parts.length === 1) {
+    return { $regex: `^${escapeRegex(parts[0])}$`, $options: "i" };
+  }
+  return {
+    $in: parts.map((p) => new RegExp(`^${escapeRegex(p)}$`, "i")),
+  };
+};
+
 const createProduct = async (req, res) => {
   try {
     const {
@@ -340,6 +392,13 @@ const createProduct = async (req, res) => {
       stock,
       brand,
       gender,
+      sport,
+      league,
+      team,
+      merchType,
+      kitType,
+      season,
+      customizationConfig,
       size,
       color,
       variants,
@@ -463,6 +522,15 @@ const createProduct = async (req, res) => {
       stock: computedStock,
       brand: String(pBrand || "Decathlon").trim(),
       gender: String(pGender || "Unisex").trim(),
+      sport: String(toScalar(sport, "")).trim(),
+      league: String(toScalar(league, "")).trim(),
+      team: String(toScalar(team, "")).trim(),
+      merchType: String(toScalar(merchType, "")).trim(),
+      kitType: String(toScalar(kitType, "")).trim(),
+      season: String(toScalar(season, "")).trim(),
+      ...(normalizeCustomizationConfig(customizationConfig)
+        ? { customizationConfig: normalizeCustomizationConfig(customizationConfig) }
+        : {}),
       size: productSize,
       color: productColor,
       variants: productVariants,
@@ -522,6 +590,13 @@ const getProducts = async (req, res) => {
       brand,
       size,
       color,
+      sport,
+      league,
+      team,
+      merchType,
+      kitType,
+      season,
+      customizableOnly,
       sort,
       page = 1,
       limit = 12,
@@ -693,6 +768,10 @@ const getProducts = async (req, res) => {
         searchOrConditions.push({ name: { $regex: escapedRemaining, $options: "i" } });
         searchOrConditions.push({ description: { $regex: escapedRemaining, $options: "i" } });
         searchOrConditions.push({ subcategory: { $regex: escapedRemaining, $options: "i" } });
+        searchOrConditions.push({ league: { $regex: escapedRemaining, $options: "i" } });
+        searchOrConditions.push({ team: { $regex: escapedRemaining, $options: "i" } });
+        searchOrConditions.push({ sport: { $regex: escapedRemaining, $options: "i" } });
+        searchOrConditions.push({ merchType: { $regex: escapedRemaining, $options: "i" } });
 
         if (!filter.brand) {
           searchOrConditions.push({ brand: { $regex: escapedRemaining, $options: "i" } });
@@ -720,6 +799,8 @@ const getProducts = async (req, res) => {
             const escTok = escapeRegex(tok);
             searchOrConditions.push({ name: { $regex: escTok, $options: "i" } });
             searchOrConditions.push({ subcategory: { $regex: escTok, $options: "i" } });
+            searchOrConditions.push({ league: { $regex: escTok, $options: "i" } });
+            searchOrConditions.push({ team: { $regex: escTok, $options: "i" } });
           });
         }
 
@@ -859,6 +940,32 @@ const getProducts = async (req, res) => {
 
     if (color) {
       filter.color = color;
+    }
+
+    /*
+    FAN GEAR & CUSTOMIZATION FILTERS
+    */
+
+    const sportFilter = buildMultiRegexFilter(sport);
+    if (sportFilter) filter.sport = sportFilter;
+
+    const leagueFilter = buildMultiRegexFilter(league);
+    if (leagueFilter) filter.league = leagueFilter;
+
+    const teamFilter = buildMultiRegexFilter(team);
+    if (teamFilter) filter.team = teamFilter;
+
+    const merchTypeFilter = buildMultiRegexFilter(merchType);
+    if (merchTypeFilter) filter.merchType = merchTypeFilter;
+
+    const kitTypeFilter = buildMultiRegexFilter(kitType);
+    if (kitTypeFilter) filter.kitType = kitTypeFilter;
+
+    const seasonFilter = buildMultiRegexFilter(season);
+    if (seasonFilter) filter.season = seasonFilter;
+
+    if (customizableOnly === "true" || customizableOnly === true) {
+      filter["customizationConfig.isCustomizable"] = true;
     }
 
     /*
@@ -1420,6 +1527,37 @@ const updateProduct = async (req, res) => {
       product.gender = String(toScalar(gender, "Unisex")).trim();
     }
 
+    if (req.body.sport !== undefined) {
+      product.sport = String(toScalar(req.body.sport, "")).trim();
+    }
+
+    if (req.body.league !== undefined) {
+      product.league = String(toScalar(req.body.league, "")).trim();
+    }
+
+    if (req.body.team !== undefined) {
+      product.team = String(toScalar(req.body.team, "")).trim();
+    }
+
+    if (req.body.merchType !== undefined) {
+      product.merchType = String(toScalar(req.body.merchType, "")).trim();
+    }
+
+    if (req.body.kitType !== undefined) {
+      product.kitType = String(toScalar(req.body.kitType, "")).trim();
+    }
+
+    if (req.body.season !== undefined) {
+      product.season = String(toScalar(req.body.season, "")).trim();
+    }
+
+    if (req.body.customizationConfig !== undefined) {
+      const normalizedCustom = normalizeCustomizationConfig(req.body.customizationConfig);
+      if (normalizedCustom) {
+        product.customizationConfig = normalizedCustom;
+      }
+    }
+
     /*
     SIZE, COLOR & VARIANTS
     */
@@ -1952,6 +2090,112 @@ const bulkUpdateProducts = async (req, res) => {
 
 /*
 ========================================
+GET FAN GEAR FACETS (LEAGUES, TEAMS, MERCH TYPES)
+========================================
+*/
+
+const getFanGearFacets = async (req, res) => {
+  try {
+    const baseMatch = {
+      isActive: true,
+      $or: [
+        { league: { $ne: "" } },
+        { team: { $ne: "" } },
+        { merchType: { $ne: "" } },
+        { "customizationConfig.isCustomizable": true },
+      ],
+    };
+
+    const [leagueTeamAgg, sportAgg, merchAgg, seasonAgg, customizableCount] =
+      await Promise.all([
+        Product.aggregate([
+          { $match: { isActive: true, league: { $ne: "" } } },
+          {
+            $group: {
+              _id: { league: "$league", team: "$team" },
+              count: { $sum: 1 },
+            },
+          },
+          { $sort: { "_id.league": 1, "_id.team": 1 } },
+        ]),
+        Product.aggregate([
+          { $match: { isActive: true, sport: { $ne: "" } } },
+          { $group: { _id: "$sport", count: { $sum: 1 } } },
+          { $sort: { count: -1, _id: 1 } },
+        ]),
+        Product.aggregate([
+          { $match: { isActive: true, merchType: { $ne: "" } } },
+          { $group: { _id: "$merchType", count: { $sum: 1 } } },
+          { $sort: { count: -1, _id: 1 } },
+        ]),
+        Product.aggregate([
+          { $match: { isActive: true, season: { $ne: "" } } },
+          { $group: { _id: "$season", count: { $sum: 1 } } },
+          { $sort: { _id: -1 } },
+        ]),
+        Product.countDocuments({
+          isActive: true,
+          "customizationConfig.isCustomizable": true,
+        }),
+      ]);
+
+    const leagueMap = new Map();
+    const teamsList = [];
+
+    for (const row of leagueTeamAgg) {
+      const leagueName = row._id?.league || "";
+      const teamName = row._id?.team || "";
+      if (!leagueName) continue;
+
+      if (!leagueMap.has(leagueName)) {
+        leagueMap.set(leagueName, { name: leagueName, count: 0, teams: [] });
+      }
+      const entry = leagueMap.get(leagueName);
+      entry.count += row.count;
+      if (teamName) {
+        entry.teams.push({ name: teamName, count: row.count });
+        teamsList.push({ name: teamName, league: leagueName, count: row.count });
+      }
+    }
+
+    // Also include teams that might not have a league set
+    const orphanTeams = await Product.aggregate([
+      { $match: { isActive: true, team: { $ne: "" }, league: "" } },
+      { $group: { _id: "$team", count: { $sum: 1 } } },
+      { $sort: { _id: 1 } },
+    ]);
+    for (const row of orphanTeams) {
+      if (row._id) {
+        teamsList.push({ name: row._id, league: "", count: row.count });
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      hasFanGear:
+        leagueMap.size > 0 ||
+        teamsList.length > 0 ||
+        merchAgg.length > 0 ||
+        customizableCount > 0,
+      leagues: Array.from(leagueMap.values()),
+      teams: teamsList,
+      sports: sportAgg.map((r) => ({ name: r._id, count: r.count })),
+      merchTypes: merchAgg.map((r) => ({ name: r._id, count: r.count })),
+      seasons: seasonAgg.map((r) => ({ name: r._id, count: r.count })),
+      customizableCount,
+      _matchedAny: Boolean(baseMatch),
+    });
+  } catch (error) {
+    console.error("Get Fan Gear Facets Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Failed to fetch fan gear facets",
+    });
+  }
+};
+
+/*
+========================================
 EXPORT
 ========================================
 */
@@ -1959,6 +2203,7 @@ EXPORT
 export {
   createProduct,
   getProducts,
+  getFanGearFacets,
   getProductById,
   getPriceHistory,
   updateProduct,

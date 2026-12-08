@@ -33,6 +33,8 @@ const CategoryRoutes = (
 
     {/* Product Category Listing routes */}
     <Route path="/products" element={<CategoryProducts />} />
+    <Route path="/fan-gear" element={<CategoryProducts />} />
+    <Route path="/jerseys" element={<Navigate to="/fan-gear?merchType=Jersey" replace />} />
     <Route path="/category/:category" element={<CategoryProducts />} />
     <Route path="/c/:category" element={<CategoryProducts />} />
     <Route path="/sports/:category" element={<CategoryProducts />} />

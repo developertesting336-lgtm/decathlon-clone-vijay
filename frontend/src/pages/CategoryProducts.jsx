@@ -33,7 +33,17 @@ const CATEGORY_NAMES = {
   tennis: "Tennis",
   safari: "Safari",
   "all-sports": "All Sports",
+  "fan-gear": "Jerseys, Fan Gear & Club Merchandise",
 };
+
+const MERCH_TYPE_OPTIONS = [
+  "Jersey",
+  "Training Kit",
+  "Scarf",
+  "Cap",
+  "Hoodie",
+  "Accessory",
+];
 
 const GENDER_OPTIONS = ["Men", "Women", "Kids", "Unisex"];
 const SIZE_OPTIONS = ["S", "M", "L", "XL", "2XL", "UK 6", "UK 7", "UK 8", "UK 9", "UK 10"];
@@ -94,6 +104,11 @@ function CategoryProducts() {
   const [selectedSports, setSelectedSports] = useState([]);
   const [selectedBrands, setSelectedBrands] = useState([]);
   const [selectedColors, setSelectedColors] = useState([]);
+  const [selectedLeagues, setSelectedLeagues] = useState([]);
+  const [selectedTeams, setSelectedTeams] = useState([]);
+  const [selectedMerchTypes, setSelectedMerchTypes] = useState([]);
+  const [customizableOnly, setCustomizableOnly] = useState(false);
+  const [fanGearFacets, setFanGearFacets] = useState(null);
   const [selectedDiscount, setSelectedDiscount] = useState(null);
   const [selectedRating, setSelectedRating] = useState(null);
   const [inStockOnly, setInStockOnly] = useState(false);
@@ -102,6 +117,9 @@ function CategoryProducts() {
   // Accordion state (matches screenshot)
   const [openFilters, setOpenFilters] = useState({
     Price: true,
+    League: true,
+    Team: true,
+    MerchType: false,
     Gender: true,
     Category: false,
     Size: true,
@@ -127,6 +145,45 @@ function CategoryProducts() {
   const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const searchQuery = searchParams.get("search") || "";
   const queryCategory = searchParams.get("category") || "";
+  const isFanGearRoute =
+    location.pathname === "/fan-gear" || category === "fan-gear";
+
+  useEffect(() => {
+    const qLeague = searchParams.get("league");
+    const qTeam = searchParams.get("team");
+    const qMerch = searchParams.get("merchType");
+    const qCustom = searchParams.get("customizableOnly");
+
+    if (qLeague) {
+      setSelectedLeagues(
+        qLeague.split(",").map((s) => s.trim()).filter(Boolean),
+      );
+    }
+    if (qTeam) {
+      setSelectedTeams(
+        qTeam.split(",").map((s) => s.trim()).filter(Boolean),
+      );
+    }
+    if (qMerch) {
+      setSelectedMerchTypes(
+        qMerch.split(",").map((s) => s.trim()).filter(Boolean),
+      );
+    }
+    if (qCustom === "true") {
+      setCustomizableOnly(true);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    api
+      .get("/products/fan-gear/facets")
+      .then((res) => {
+        if (res.data?.success) {
+          setFanGearFacets(res.data);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const activeCategoryId =
     location.state?.categoryId ||
@@ -160,6 +217,7 @@ function CategoryProducts() {
   const categoryName =
     location.state?.categoryName ||
     fetchedCategoryName ||
+    (isFanGearRoute ? CATEGORY_NAMES["fan-gear"] : null) ||
     CATEGORY_NAMES[category] ||
     CATEGORY_NAMES[queryCategory] ||
     (searchQuery ? `Search: "${searchQuery}"` : null) ||
@@ -180,6 +238,8 @@ function CategoryProducts() {
         let endpoint = "/products?limit=50";
         if (searchQuery) {
           endpoint = `/products?search=${encodeURIComponent(searchQuery)}&limit=50`;
+        } else if (isFanGearRoute) {
+          endpoint = "/products?limit=100";
         } else if (activeCategoryId) {
           endpoint = `/products?category=${encodeURIComponent(activeCategoryId)}&limit=50`;
         } else if (category || queryCategory) {
@@ -189,9 +249,22 @@ function CategoryProducts() {
         const response = await api.get(endpoint);
 
         const data = response.data;
-        const productList = Array.isArray(data)
+        let productList = Array.isArray(data)
           ? data
           : data.products || data.data || [];
+
+        if (isFanGearRoute) {
+          const fanGearOnly = productList.filter(
+            (p) =>
+              p.league ||
+              p.team ||
+              p.merchType ||
+              p.customizationConfig?.isCustomizable,
+          );
+          if (fanGearOnly.length > 0) {
+            productList = fanGearOnly;
+          }
+        }
 
         setProducts(productList);
         document.title = searchQuery
@@ -236,7 +309,7 @@ function CategoryProducts() {
       socket.off("category_updated", handleRealtimeChange);
       socket.off("homepage_updated", handleRealtimeChange);
     };
-  }, [category, activeCategoryId, categoryName, searchQuery, queryCategory]);
+  }, [category, activeCategoryId, categoryName, searchQuery, queryCategory, isFanGearRoute]);
 
   const toggleFilter = (filterName) => {
     setOpenFilters((prev) => ({
@@ -260,6 +333,10 @@ function CategoryProducts() {
     setSelectedSports([]);
     setSelectedBrands([]);
     setSelectedColors([]);
+    setSelectedLeagues([]);
+    setSelectedTeams([]);
+    setSelectedMerchTypes([]);
+    setCustomizableOnly(false);
     setSelectedDiscount(null);
     setSelectedRating(null);
     setInStockOnly(false);
@@ -275,6 +352,10 @@ function CategoryProducts() {
       selectedSports.length +
       selectedBrands.length +
       selectedColors.length +
+      selectedLeagues.length +
+      selectedTeams.length +
+      selectedMerchTypes.length +
+      (customizableOnly ? 1 : 0) +
       (selectedDiscount ? 1 : 0) +
       (selectedRating ? 1 : 0) +
       (inStockOnly ? 1 : 0)
@@ -288,10 +369,54 @@ function CategoryProducts() {
     selectedSports,
     selectedBrands,
     selectedColors,
+    selectedLeagues,
+    selectedTeams,
+    selectedMerchTypes,
+    customizableOnly,
     selectedDiscount,
     selectedRating,
     inStockOnly,
   ]);
+
+  const availableLeagues = useMemo(() => {
+    const set = new Set();
+    products.forEach((p) => {
+      if (p.league?.trim()) set.add(p.league.trim());
+    });
+    if (set.size === 0 && Array.isArray(fanGearFacets?.leagues)) {
+      fanGearFacets.leagues.forEach((l) => {
+        if (l?.name) set.add(l.name);
+      });
+    }
+    return Array.from(set).sort();
+  }, [products, fanGearFacets]);
+
+  const availableTeams = useMemo(() => {
+    const selectedLeagueLower = selectedLeagues.map((l) => l.toLowerCase());
+    const set = new Set();
+    products.forEach((p) => {
+      const teamName = p.team?.trim();
+      if (!teamName) return;
+      if (
+        selectedLeagueLower.length === 0 ||
+        selectedLeagueLower.includes((p.league || "").trim().toLowerCase())
+      ) {
+        set.add(teamName);
+      }
+    });
+    if (set.size === 0 && Array.isArray(fanGearFacets?.teams)) {
+      fanGearFacets.teams.forEach((t) => {
+        if (!t?.name) return;
+        if (
+          selectedLeagueLower.length === 0 ||
+          selectedLeagueLower.includes((t.league || "").toLowerCase())
+        ) {
+          set.add(t.name);
+        }
+      });
+    }
+    return Array.from(set).sort();
+  }, [products, fanGearFacets, selectedLeagues]);
 
   // Derived unique Brands and Categories from current product list
   const availableBrands = useMemo(() => {
@@ -514,6 +639,38 @@ function CategoryProducts() {
         if (rating < selectedRating) return false;
       }
 
+      // 11. League
+      if (selectedLeagues.length > 0) {
+        const prodLeague = (product.league || "").trim().toLowerCase();
+        const matchesLeague = selectedLeagues.some(
+          (l) => l.toLowerCase() === prodLeague,
+        );
+        if (!matchesLeague) return false;
+      }
+
+      // 12. Team
+      if (selectedTeams.length > 0) {
+        const prodTeam = (product.team || "").trim().toLowerCase();
+        const matchesTeam = selectedTeams.some(
+          (t) => t.toLowerCase() === prodTeam,
+        );
+        if (!matchesTeam) return false;
+      }
+
+      // 13. Merch Type
+      if (selectedMerchTypes.length > 0) {
+        const prodMerch = (product.merchType || "").trim().toLowerCase();
+        const matchesMerch = selectedMerchTypes.some(
+          (m) => m.toLowerCase() === prodMerch,
+        );
+        if (!matchesMerch) return false;
+      }
+
+      // 14. Customizable Jerseys Only
+      if (customizableOnly && !product.customizationConfig?.isCustomizable) {
+        return false;
+      }
+
       return true;
     });
 
@@ -540,6 +697,10 @@ function CategoryProducts() {
     selectedSports,
     selectedBrands,
     selectedColors,
+    selectedLeagues,
+    selectedTeams,
+    selectedMerchTypes,
+    customizableOnly,
     selectedDiscount,
     selectedRating,
     inStockOnly,
@@ -943,9 +1104,101 @@ function CategoryProducts() {
                   />
                   <span>In Stock Only</span>
                 </label>
+                <label className="filter-checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={customizableOnly}
+                    onChange={(e) => setCustomizableOnly(e.target.checked)}
+                  />
+                  <span>Customised Jerseys Only</span>
+                </label>
               </div>
             )}
           </div>
+
+          {/* 11. LEAGUE */}
+          {availableLeagues.length > 0 && (
+            <div className="filter-section">
+              <div
+                className="filter-title"
+                onClick={() => toggleFilter("League")}
+              >
+                <span>League</span>
+                {openFilters.League ? <FiMinus size={18} /> : <FiPlus size={18} />}
+              </div>
+
+              {openFilters.League && (
+                <div className="filter-options-group">
+                  {availableLeagues.map((lg) => (
+                    <label key={lg} className="filter-checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={selectedLeagues.includes(lg)}
+                        onChange={() => toggleArrayFilter(setSelectedLeagues, lg)}
+                      />
+                      <span>{lg}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 12. TEAM / CLUB */}
+          {availableTeams.length > 0 && (
+            <div className="filter-section">
+              <div
+                className="filter-title"
+                onClick={() => toggleFilter("Team")}
+              >
+                <span>Team / Club</span>
+                {openFilters.Team ? <FiMinus size={18} /> : <FiPlus size={18} />}
+              </div>
+
+              {openFilters.Team && (
+                <div className="filter-options-group">
+                  {availableTeams.map((tm) => (
+                    <label key={tm} className="filter-checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={selectedTeams.includes(tm)}
+                        onChange={() => toggleArrayFilter(setSelectedTeams, tm)}
+                      />
+                      <span>{tm}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 13. MERCH TYPE */}
+          {(availableLeagues.length > 0 || availableTeams.length > 0 || isFanGearRoute) && (
+            <div className="filter-section">
+              <div
+                className="filter-title"
+                onClick={() => toggleFilter("MerchType")}
+              >
+                <span>Fan Gear Type</span>
+                {openFilters.MerchType ? <FiMinus size={18} /> : <FiPlus size={18} />}
+              </div>
+
+              {openFilters.MerchType && (
+                <div className="filter-options-group">
+                  {MERCH_TYPE_OPTIONS.map((mt) => (
+                    <label key={mt} className="filter-checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={selectedMerchTypes.includes(mt)}
+                        onChange={() => toggleArrayFilter(setSelectedMerchTypes, mt)}
+                      />
+                      <span>{mt}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* MOBILE DRAWER FOOTER ACTION */}
           <div className="mobile-drawer-footer">
@@ -1068,6 +1321,60 @@ function CategoryProducts() {
             </div>
           </div>
 
+          {/* FAN GEAR LEAGUE & TEAM QUICK BAR */}
+          {(availableLeagues.length > 0 || availableTeams.length > 0) && (
+            <div className="fan-gear-bar">
+              {availableLeagues.length > 0 && (
+                <div className="fan-gear-row">
+                  <span className="fan-gear-label">Leagues:</span>
+                  <div className="fan-gear-pills">
+                    {availableLeagues.map((lg) => {
+                      const active = selectedLeagues.includes(lg);
+                      return (
+                        <button
+                          key={lg}
+                          type="button"
+                          className={`fan-gear-pill ${active ? "active" : ""}`}
+                          onClick={() => toggleArrayFilter(setSelectedLeagues, lg)}
+                        >
+                          {lg}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {availableTeams.length > 0 && (
+                <div className="fan-gear-row">
+                  <span className="fan-gear-label">Teams:</span>
+                  <div className="fan-gear-pills">
+                    {availableTeams.map((tm) => {
+                      const active = selectedTeams.includes(tm);
+                      return (
+                        <button
+                          key={tm}
+                          type="button"
+                          className={`fan-gear-pill ${active ? "active" : ""}`}
+                          onClick={() => toggleArrayFilter(setSelectedTeams, tm)}
+                        >
+                          {tm}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className={`fan-gear-pill ${customizableOnly ? "active" : ""}`}
+                      onClick={() => setCustomizableOnly((prev) => !prev)}
+                    >
+                      Customisable Jerseys
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* LOADING */}
           {loading && <LoadingSpinner message="Loading products..." minHeight="45vh" size="large" />}
 
@@ -1132,6 +1439,10 @@ function CategoryProducts() {
                           <span className="sale-badge">Sale</span>
                         ) : null}
 
+                        {product.customizationConfig?.isCustomizable && (
+                          <span className="customizable-badge">Customisable</span>
+                        )}
+
                         <button
                           type="button"
                           className={`product-card-wishlist-btn ${wishlisted ? "active" : ""}`}
@@ -1156,6 +1467,13 @@ function CategoryProducts() {
 
                       <div className="product-info">
                         <div className="product-brand">{brand.toUpperCase()}</div>
+                        {(product.team || product.league) && (
+                          <div className="fan-gear-meta">
+                            {[product.team, product.kitType, product.league]
+                              .filter(Boolean)
+                              .join(" • ")}
+                          </div>
+                        )}
 
                         <h3
                           onClick={() => navigate(`/product/${productId}`)}

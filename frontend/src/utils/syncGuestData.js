@@ -27,6 +27,9 @@ export const syncGuestCartAndWishlist = async (token) => {
           quantity: Number(item.quantity) || 1,
           size: item.size || "",
           color: item.color || "",
+          ...(item.customization?.isCustomized
+            ? { customization: item.customization }
+            : {}),
         })),
       };
 

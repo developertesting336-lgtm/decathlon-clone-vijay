@@ -92,6 +92,64 @@ const productSchema = new mongoose.Schema(
       trim: true,
     },
 
+    sport: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    league: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    team: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    merchType: {
+      type: String,
+      enum: ["", "Jersey", "Training Kit", "Scarf", "Cap", "Hoodie", "Accessory"],
+      default: "",
+      trim: true,
+    },
+
+    kitType: {
+      type: String,
+      enum: ["", "Home", "Away", "Third", "Goalkeeper"],
+      default: "",
+      trim: true,
+    },
+
+    season: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    customizationConfig: {
+      isCustomizable: { type: Boolean, default: false },
+      customizationFee: { type: Number, default: 0, min: 0 },
+      maxNameLength: { type: Number, default: 12, min: 1, max: 20 },
+      minNumber: { type: Number, default: 1, min: 0 },
+      maxNumber: { type: Number, default: 99, min: 0, max: 999 },
+      availablePatches: [
+        {
+          name: { type: String, trim: true, required: true },
+          price: { type: Number, default: 0, min: 0 },
+          image: { type: String, trim: true, default: "" },
+        },
+      ],
+      previewConfig: {
+        backImage: { type: String, trim: true, default: "" },
+        textColor: { type: String, trim: true, default: "#FFFFFF" },
+        fontStyle: { type: String, trim: true, default: "athletic" },
+      },
+    },
+
     gender: {
       type: String,
       enum: ["Men", "Women", "Kids", "Unisex"],
@@ -197,6 +255,9 @@ productSchema.index({ isActive: 1, category: 1 });
 productSchema.index({ isActive: 1, subcategory: 1 });
 productSchema.index({ isActive: 1, createdAt: -1 });
 productSchema.index({ isActive: 1, price: 1 });
+productSchema.index({ isActive: 1, league: 1, team: 1 });
+productSchema.index({ isActive: 1, merchType: 1 });
+productSchema.index({ isActive: 1, "customizationConfig.isCustomizable": 1 });
 
 const Product = mongoose.model("Product", productSchema);
 

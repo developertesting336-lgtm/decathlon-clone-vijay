@@ -13,6 +13,9 @@ import api from "../../api/axios";
 import RichTextEditor, { stripHtmlTags } from "./RichTextEditor";
 import BrandSelect from "./BrandSelect";
 import VariantMatrix, { buildVariantCombinations } from "./VariantMatrix";
+import FanGearCustomizationSection, {
+  DEFAULT_CUSTOMIZATION_CONFIG,
+} from "./FanGearCustomizationSection";
 import {
   ALLOWED_IMAGE_ACCEPT,
   computeSyncedPricing,
@@ -63,7 +66,17 @@ const AddProduct = () => {
     publishAt: "",
     unpublishAt: "",
     onSale: false,
+    sport: "",
+    league: "",
+    team: "",
+    merchType: "",
+    kitType: "",
+    season: "",
   });
+
+  const [customizationConfig, setCustomizationConfig] = useState(
+    DEFAULT_CUSTOMIZATION_CONFIG,
+  );
 
   const [variants, setVariants] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -295,6 +308,13 @@ const AddProduct = () => {
         data.append("unpublishAt", new Date(formData.unpublishAt).toISOString());
       }
       data.append("onSale", formData.onSale);
+      data.append("sport", (formData.sport || "").trim());
+      data.append("league", (formData.league || "").trim());
+      data.append("team", (formData.team || "").trim());
+      data.append("merchType", formData.merchType || "");
+      data.append("kitType", formData.kitType || "");
+      data.append("season", (formData.season || "").trim());
+      data.append("customizationConfig", JSON.stringify(customizationConfig));
 
       if (formData.size.trim()) {
         formData.size
@@ -724,6 +744,13 @@ const AddProduct = () => {
             )}
           </div>
         </section>
+
+        <FanGearCustomizationSection
+          formData={formData}
+          onFieldChange={handleChange}
+          customizationConfig={customizationConfig}
+          onCustomizationChange={setCustomizationConfig}
+        />
 
         {/* PRODUCT IMAGES (JPG, PNG, WEBP ONLY) */}
         <section className="form-section">

@@ -28,6 +28,20 @@ const cartSchema = new mongoose.Schema(
           type: String,
           default: "",
         },
+
+        customization: {
+          isCustomized: { type: Boolean, default: false },
+          playerName: { type: String, trim: true, maxlength: 15, default: "" },
+          playerNumber: { type: String, trim: true, maxlength: 3, default: "" },
+          patch: { type: String, trim: true, default: "" },
+          extraFee: { type: Number, default: 0, min: 0 },
+        },
+
+        customizationKey: {
+          type: String,
+          trim: true,
+          default: "",
+        },
       },
     ],
   },
