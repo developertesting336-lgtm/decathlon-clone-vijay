@@ -46,26 +46,33 @@ export const issueOtp = async ({ type, email, phone, purpose = "Login" }) => {
   }
 
   if (type === "email" && email) {
-    // Dispatch email asynchronously so SMTP latency doesn't block navigation to the OTP screen
-    sendEmail({
-      to: email,
-      subject: `Your Decathlon ${purpose} OTP: ${otp}`,
-      text: `Your Decathlon ${purpose.toLowerCase()} OTP is ${otp}. It is valid for 5 minutes. Please do not share this code with anyone.`,
-      html: `
-        <div style="font-family: Arial, sans-serif; padding: 20px; color: #111;">
-          <h2 style="color: #0082c3; margin: 0 0 10px;">DECATHLON</h2>
-          <h3>${purpose} Verification Code</h3>
-          <p>Your one-time password (OTP) for Decathlon is:</p>
-          <div style="font-size: 32px; font-weight: bold; letter-spacing: 6px; color: #0082c3; margin: 16px 0;">
-            ${otp}
+    try {
+      await sendEmail({
+        to: email,
+        subject: `Your Decathlon ${purpose} OTP: ${otp}`,
+        text: `Your Decathlon ${purpose.toLowerCase()} OTP is ${otp}. It is valid for 5 minutes. Please do not share this code with anyone.`,
+        html: `
+          <div style="font-family: Arial, sans-serif; padding: 20px; color: #111;">
+            <h2 style="color: #0082c3; margin: 0 0 10px;">DECATHLON</h2>
+            <h3>${purpose} Verification Code</h3>
+            <p>Your one-time password (OTP) for Decathlon is:</p>
+            <div style="font-size: 32px; font-weight: bold; letter-spacing: 6px; color: #0082c3; margin: 16px 0;">
+              ${otp}
+            </div>
+            <p style="color: #555; font-size: 13px;">This code is valid for 5 minutes. Do not share this OTP with anyone.</p>
+            <p style="color: #888; font-size: 12px; margin-top: 24px;">Decathlon Sports India</p>
           </div>
-          <p style="color: #555; font-size: 13px;">This code is valid for 5 minutes. Do not share this OTP with anyone.</p>
-          <p style="color: #888; font-size: 12px; margin-top: 24px;">Decathlon Sports India</p>
-        </div>
-      `,
-    }).catch((err) => {
+        `,
+      });
+    } catch (err) {
       console.error(`Failed to send ${purpose} OTP email to ${email}:`, err?.message || err);
-    });
+      await Otp.deleteMany(query).catch(() => {});
+      const mailErr = new Error(
+        "Unable to send OTP email right now. Please check email settings or try Google Sign-In.",
+      );
+      mailErr.statusCode = 502;
+      throw mailErr;
+    }
   }
 
   const payload = { message: "OTP sent successfully" };

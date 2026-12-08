@@ -14,7 +14,7 @@ const getTransporter = () => {
     host,
     port,
     secure: port === 465, // true for 465, false for 587
-    pool: true,
+    pool: !process.env.VERCEL,
     connectionTimeout: 10000,
     greetingTimeout: 10000,
     socketTimeout: 15000,
