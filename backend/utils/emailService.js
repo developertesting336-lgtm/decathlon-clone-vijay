@@ -3,9 +3,9 @@ import nodemailer from "nodemailer";
 /**
  * Clean and format SMTP credentials from environment
  */
-const getTransporter = () => {
+const getTransporter = (overridePort = null) => {
   const host = process.env.SMTP_HOST || "smtp.gmail.com";
-  const port = Number(process.env.SMTP_PORT) || 587;
+  const port = Number(overridePort || process.env.SMTP_PORT) || 587;
   const user = process.env.SMTP_USER;
   // Remove any whitespace from Gmail app password if present
   const pass = process.env.SMTP_PASS ? process.env.SMTP_PASS.replace(/\s+/g, "") : "";
@@ -15,9 +15,9 @@ const getTransporter = () => {
     port,
     secure: port === 465, // true for 465, false for 587
     pool: !process.env.VERCEL,
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 15000,
+    connectionTimeout: 5000,
+    greetingTimeout: 5000,
+    socketTimeout: 8000,
     auth: {
       user,
       pass,
@@ -67,7 +67,19 @@ export const sendEmail = async ({
     replyTo: replyTo || fromAddress,
   };
 
-  return await transporter.sendMail(mailOptions);
+  try {
+    return await transporter.sendMail(mailOptions);
+  } catch (err) {
+    const currentPort = Number(process.env.SMTP_PORT) || 587;
+    const isNetworkErr = ["ETIMEDOUT", "ECONNECTION", "ESOCKET", "ECONNREFUSED"].includes(
+      err?.code,
+    );
+    if (currentPort === 587 && isNetworkErr) {
+      const sslTransporter = getTransporter(465);
+      return await sslTransporter.sendMail(mailOptions);
+    }
+    throw err;
+  }
 };
 
 export default {

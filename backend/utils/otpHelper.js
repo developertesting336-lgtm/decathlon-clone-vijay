@@ -65,10 +65,16 @@ export const issueOtp = async ({ type, email, phone, purpose = "Login" }) => {
         `,
       });
     } catch (err) {
-      console.error(`Failed to send ${purpose} OTP email to ${email}:`, err?.message || err);
+      console.error(
+        `Failed to send ${purpose} OTP email to ${email}:`,
+        err?.code || "",
+        err?.responseCode || "",
+        err?.message || err,
+      );
       await Otp.deleteMany(query).catch(() => {});
+      const reasonTag = err?.code ? ` (${err.code})` : "";
       const mailErr = new Error(
-        "Unable to send OTP email right now. Please check email settings or try Google Sign-In.",
+        `Unable to send OTP email right now${reasonTag}. Please check email settings or try Google Sign-In.`,
       );
       mailErr.statusCode = 502;
       throw mailErr;
