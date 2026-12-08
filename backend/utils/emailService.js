@@ -13,6 +13,7 @@ const getTransporter = (overridePort = null) => {
   return nodemailer.createTransport({
     host,
     port,
+    family: 4,
     secure: port === 465, // true for 465, false for 587
     pool: !process.env.VERCEL,
     connectionTimeout: 5000,
@@ -24,6 +25,7 @@ const getTransporter = (overridePort = null) => {
     },
     // Useful options for Gmail SMTP reliability
     tls: {
+      servername: host,
       rejectUnauthorized: process.env.SMTP_ALLOW_SELF_SIGNED !== "true",
     },
   });
