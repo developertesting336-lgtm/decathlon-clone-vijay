@@ -15,15 +15,14 @@ const getTransporter = (overridePort = null) => {
     port,
     family: 4,
     secure: port === 465, // true for 465, false for 587
-    pool: !process.env.VERCEL,
-    connectionTimeout: 5000,
-    greetingTimeout: 5000,
-    socketTimeout: 8000,
+    pool: false,
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 10000,
     auth: {
       user,
       pass,
     },
-    // Useful options for Gmail SMTP reliability
     tls: {
       servername: host,
       rejectUnauthorized: process.env.SMTP_ALLOW_SELF_SIGNED !== "true",
@@ -31,24 +30,10 @@ const getTransporter = (overridePort = null) => {
   });
 };
 
-let transporterInstance = null;
-
-export const getMailTransporter = () => {
-  if (!transporterInstance) {
-    transporterInstance = getTransporter();
-  }
-  return transporterInstance;
-};
+export const getMailTransporter = () => getTransporter();
 
 /**
- * Send an email using Nodemailer and Gmail SMTP
- * @param {Object} options
- * @param {string} options.to - Recipient email address
- * @param {string} options.subject - Email subject line
- * @param {string} options.text - Plain text content
- * @param {string} [options.html] - HTML content
- * @param {string} [options.replyTo] - Reply-To email address
- * @returns {Promise<Object>} Nodemailer sendMail info
+ * Send an email using Nodemailer SMTP
  */
 export const sendEmail = async ({
   to,
@@ -60,64 +45,6 @@ export const sendEmail = async ({
   const fromAddress = process.env.SMTP_USER || "noreply@decathlon.com";
   const fromName = process.env.EMAIL_FROM_NAME || "Decathlon Support";
 
-  // 1. Brevo HTTPS API (works on Render free tier where SMTP ports 465/587 are blocked)
-  if (process.env.BREVO_API_KEY) {
-    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: {
-        "accept": "application/json",
-        "content-type": "application/json",
-        "api-key": process.env.BREVO_API_KEY.trim(),
-      },
-      body: JSON.stringify({
-        sender: { name: fromName, email: fromAddress },
-        to: [{ email: to }],
-        replyTo: { email: replyTo || fromAddress },
-        subject,
-        htmlContent: html || `<p>${text || ""}</p>`,
-        textContent: text || "",
-      }),
-    });
-
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => "");
-      const err = new Error(`Brevo API error (${res.status}): ${errBody}`);
-      err.code = "EBREVO";
-      throw err;
-    }
-    return await res.json();
-  }
-
-  // 2. Resend HTTPS API
-  if (process.env.RESEND_API_KEY) {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${process.env.RESEND_API_KEY.trim()}`,
-      },
-      body: JSON.stringify({
-        from: process.env.RESEND_FROM || `${fromName} <onboarding@resend.dev>`,
-        to: [to],
-        reply_to: replyTo || fromAddress,
-        subject,
-        html: html || `<p>${text || ""}</p>`,
-        text: text || "",
-      }),
-    });
-
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => "");
-      const err = new Error(`Resend API error (${res.status}): ${errBody}`);
-      err.code = "ERESEND";
-      throw err;
-    }
-    return await res.json();
-  }
-
-  // 3. Nodemailer SMTP fallback (local development / paid hosts with open SMTP)
-  const transporter = getMailTransporter();
-
   const mailOptions = {
     from: `"${fromName}" <${fromAddress}>`,
     to,
@@ -128,6 +55,7 @@ export const sendEmail = async ({
   };
 
   try {
+    const transporter = getTransporter();
     return await transporter.sendMail(mailOptions);
   } catch (err) {
     const currentPort = Number(process.env.SMTP_PORT) || 587;
