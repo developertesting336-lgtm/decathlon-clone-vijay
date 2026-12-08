@@ -57,11 +57,69 @@ export const sendEmail = async ({
   html,
   replyTo,
 }) => {
-  const transporter = getMailTransporter();
   const fromAddress = process.env.SMTP_USER || "noreply@decathlon.com";
+  const fromName = process.env.EMAIL_FROM_NAME || "Decathlon Support";
+
+  // 1. Brevo HTTPS API (works on Render free tier where SMTP ports 465/587 are blocked)
+  if (process.env.BREVO_API_KEY) {
+    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        "accept": "application/json",
+        "content-type": "application/json",
+        "api-key": process.env.BREVO_API_KEY.trim(),
+      },
+      body: JSON.stringify({
+        sender: { name: fromName, email: fromAddress },
+        to: [{ email: to }],
+        replyTo: { email: replyTo || fromAddress },
+        subject,
+        htmlContent: html || `<p>${text || ""}</p>`,
+        textContent: text || "",
+      }),
+    });
+
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      const err = new Error(`Brevo API error (${res.status}): ${errBody}`);
+      err.code = "EBREVO";
+      throw err;
+    }
+    return await res.json();
+  }
+
+  // 2. Resend HTTPS API
+  if (process.env.RESEND_API_KEY) {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${process.env.RESEND_API_KEY.trim()}`,
+      },
+      body: JSON.stringify({
+        from: process.env.RESEND_FROM || `${fromName} <onboarding@resend.dev>`,
+        to: [to],
+        reply_to: replyTo || fromAddress,
+        subject,
+        html: html || `<p>${text || ""}</p>`,
+        text: text || "",
+      }),
+    });
+
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      const err = new Error(`Resend API error (${res.status}): ${errBody}`);
+      err.code = "ERESEND";
+      throw err;
+    }
+    return await res.json();
+  }
+
+  // 3. Nodemailer SMTP fallback (local development / paid hosts with open SMTP)
+  const transporter = getMailTransporter();
 
   const mailOptions = {
-    from: `"Decathlon Support" <${fromAddress}>`,
+    from: `"${fromName}" <${fromAddress}>`,
     to,
     subject,
     text,
