@@ -2,6 +2,10 @@ import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 import googleAuthService from "../services/googleAuthService.js";
 import { generateCardNumberForUser } from "./userController.js";
+import {
+  applyReferralOnSignup,
+  ensureUserReferralCode,
+} from "../services/referralService.js";
 
 /**
  * POST /api/login/google or POST /api/auth/google
@@ -218,6 +222,16 @@ export const confirmGoogleLogin = async (req, res) => {
 
         await newUser.save();
         user = newUser;
+
+        await ensureUserReferralCode(user._id).catch(() => {});
+        if (req.body.referralCode) {
+          await applyReferralOnSignup({
+            newUser: user,
+            referralCode: req.body.referralCode,
+          }).catch((refErr) =>
+            console.warn("Google signup referral warning:", refErr.message),
+          );
+        }
       }
     }
 

@@ -38,6 +38,7 @@ import {
   debitWalletAtomically,
   creditWallet,
 } from "../services/loyaltyService.js";
+import { processReferralRewardForOrder } from "../services/referralService.js";
 import { calculateCheckoutTotals } from "../services/checkoutPricingService.js";
 
 const stripe = process.env.STRIPE_SECRET_KEY
@@ -267,6 +268,8 @@ const createOrder = async (req, res) => {
           subtotal,
           deliveryCharge,
           discount,
+          bundleDiscount,
+          appliedBundle,
           verifiedCouponDiscount,
           normalizedCouponCode,
           matchedCoupon,
@@ -369,6 +372,8 @@ const order = await Order.create({
   },
   subtotal,
   discount,
+  bundleDiscount: bundleDiscount || 0,
+  appliedBundle: appliedBundle || undefined,
   couponDiscount: verifiedCouponDiscount,
   giftCardCode: appliedGiftCard ? appliedGiftCard.code : "",
   giftCardDiscount,
@@ -390,6 +395,12 @@ const order = await Order.create({
   currentLocation: initialLocation,
   trackingHistory: initialHistory,
 });
+
+if (order.orderStatus === "confirmed") {
+  processReferralRewardForOrder(order).catch((refErr) =>
+    console.warn("Referral reward check warning:", refErr.message),
+  );
+}
 
 if (appliedGiftCard && giftCardDiscount > 0) {
   try {
@@ -1152,6 +1163,9 @@ const updateOrderStatus = async (req, res) => {
     if (order.orderStatus === "delivered") {
       awardOrderLoyaltyPoints(order).catch((ptsErr) =>
         console.warn("Loyalty points award warning:", ptsErr.message)
+      );
+      processReferralRewardForOrder(order).catch((refErr) =>
+        console.warn("Referral reward processing warning:", refErr.message)
       );
     }
 
@@ -3071,6 +3085,9 @@ const updateOrderTracking = async (req, res) => {
     if (order.orderStatus === "delivered") {
       awardOrderLoyaltyPoints(order).catch((ptsErr) =>
         console.warn("Loyalty points award warning:", ptsErr.message)
+      );
+      processReferralRewardForOrder(order).catch((refErr) =>
+        console.warn("Referral reward processing warning:", refErr.message)
       );
     }
 

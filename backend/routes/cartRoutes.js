@@ -1,10 +1,12 @@
 import express from "express";
-import { addToCart, getCart, updateCartQuantity, removeFromCart, clearCart, syncCart} from "../controllers/cartController.js";
+import { addToCart, addBundleToCart, getCart, updateCartQuantity, removeFromCart, clearCart, syncCart} from "../controllers/cartController.js";
 import authMiddleware from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
 router.post("/sync", authMiddleware, syncCart);
+
+router.post("/bundle", authMiddleware, addBundleToCart);
 
 router.post("/", authMiddleware, addToCart);
 

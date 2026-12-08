@@ -118,17 +118,30 @@ const UserVerifyOTP = () => {
     try {
       setLoading(true);
 
+      const pendingRef =
+        mode === "register"
+          ? (
+              location.state?.referralCode ||
+              sessionStorage.getItem("pending_referral_code") ||
+              ""
+            )
+              .trim()
+              .toUpperCase()
+          : "";
+
       const payload =
         type === "email"
           ? {
               type: "email",
               email,
               otp: code,
+              ...(pendingRef ? { referralCode: pendingRef } : {}),
             }
           : {
               type: "phone",
               phone,
               otp: code,
+              ...(pendingRef ? { referralCode: pendingRef } : {}),
             };
 
       const endpoint =
@@ -149,6 +162,10 @@ const UserVerifyOTP = () => {
       localStorage.setItem("token", token);
 
       localStorage.setItem("user", JSON.stringify(user));
+
+      if (mode === "register") {
+        sessionStorage.removeItem("pending_referral_code");
+      }
 
       window.dispatchEvent(new Event("authChanged"));
 

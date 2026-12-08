@@ -8,6 +8,10 @@ import {
 import { validateGiftCardForRedemption } from "./giftCardService.js";
 import { resolveItemUnitPrice } from "../utils/pricingHelper.js";
 import { validateAndPriceCustomization } from "../utils/customizationHelper.js";
+import {
+  evaluateBundlesForCart,
+  findAndEvaluateBestBundle,
+} from "../utils/bundlePricingHelper.js";
 
 /**
  * Single source of truth for checkout totals used by both
@@ -23,6 +27,7 @@ export const calculateCheckoutTotals = async ({
   giftCardPin = "",
   skipGiftCardPinCheck = false,
   useWallet = false,
+  bundlesOverride = null,
 }) => {
   const orderItems = [];
   let subtotal = 0;
@@ -223,10 +228,19 @@ export const calculateCheckoutTotals = async ({
     verifiedCouponDiscount = Math.round(verifiedCouponDiscount * 100) / 100;
   }
 
+  const bundleResult = Array.isArray(bundlesOverride)
+    ? evaluateBundlesForCart(cartItems, bundlesOverride)
+    : await findAndEvaluateBestBundle(cartItems);
+  const bundleDiscount = Math.min(
+    subtotal,
+    Math.max(0, Number(bundleResult?.bundleDiscount || 0)),
+  );
+  const appliedBundle = bundleResult?.appliedBundle || null;
+
   const discount = verifiedCouponDiscount;
   const payableBeforeGiftCard = Math.max(
     0,
-    Math.round((subtotal - discount + deliveryCharge) * 100) / 100,
+    Math.round((subtotal - discount - bundleDiscount + deliveryCharge) * 100) / 100,
   );
 
   let giftCardDiscount = 0;
@@ -265,6 +279,8 @@ export const calculateCheckoutTotals = async ({
     subtotal,
     deliveryCharge,
     discount,
+    bundleDiscount,
+    appliedBundle,
     verifiedCouponDiscount,
     normalizedCouponCode,
     matchedCoupon,

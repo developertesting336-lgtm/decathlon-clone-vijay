@@ -1,6 +1,7 @@
 import React from "react";
 import { Route, Navigate } from "react-router-dom";
 import CategoryProducts from "../pages/CategoryProducts";
+import KitBundles from "../pages/KitBundles";
 
 // Dedicated Store Pages
 import MonsoonEssentials from "../pages/CategoryCarousel/MonsoonEssentials";
@@ -35,6 +36,8 @@ const CategoryRoutes = (
     <Route path="/products" element={<CategoryProducts />} />
     <Route path="/fan-gear" element={<CategoryProducts />} />
     <Route path="/jerseys" element={<Navigate to="/fan-gear?merchType=Jersey" replace />} />
+    <Route path="/kits" element={<KitBundles />} />
+    <Route path="/complete-the-kit" element={<KitBundles />} />
     <Route path="/category/:category" element={<CategoryProducts />} />
     <Route path="/c/:category" element={<CategoryProducts />} />
     <Route path="/sports/:category" element={<CategoryProducts />} />

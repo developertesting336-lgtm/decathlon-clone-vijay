@@ -26,6 +26,7 @@ import {
   MdAdminPanelSettings,
   MdDevices,
   MdHistory,
+  MdLayers,
 } from "react-icons/md";
 
 import api from "../api/axios";
@@ -129,6 +130,7 @@ const AdminLayout = ({ children }) => {
   const isActive = (path) => location.pathname === path;
   const isNotificationsActive = location.pathname.startsWith("/notifications");
   const isProductsActive = location.pathname.startsWith("/products");
+  const isKitBundlesActive = location.pathname.startsWith("/kit-bundles");
   const isCategoriesActive = location.pathname.startsWith("/categories");
   const isReviewsActive = location.pathname.startsWith("/reviews");
   const isProductQuestionsActive = location.pathname.startsWith("/product-questions");
@@ -138,6 +140,7 @@ const AdminLayout = ({ children }) => {
   const isCouponsActive = location.pathname.startsWith("/coupons");
   const isGiftCardsActive = location.pathname.startsWith("/gift-cards");
   const isOffersActive = location.pathname.startsWith("/offers");
+  const isReferralsActive = location.pathname.startsWith("/referrals");
   const isUsersActive = location.pathname.startsWith("/users");
   const isRolesActive = location.pathname.startsWith("/roles");
   const isAuditActive = location.pathname.startsWith("/audit-logs");
@@ -309,6 +312,18 @@ const AdminLayout = ({ children }) => {
             </button>
           )}
 
+          {canProducts && (
+            <button
+              type="button"
+              className={isKitBundlesActive ? "active" : ""}
+              onClick={() => handleNav("/kit-bundles")}
+              title="Complete the Kit Bundles"
+            >
+              <MdLayers />
+              {sidebarOpen && <span>Kit Bundles</span>}
+            </button>
+          )}
+
           {canCategories && (
             <button
               type="button"
@@ -419,6 +434,18 @@ const AdminLayout = ({ children }) => {
             >
               <MdFlashOn />
               {sidebarOpen && <span>Offers</span>}
+            </button>
+          )}
+
+          {hasPermission(adminUser, "users", "view") && (
+            <button
+              type="button"
+              className={isReferralsActive ? "active" : ""}
+              onClick={() => handleNav("/referrals")}
+              title="Referral Program"
+            >
+              <MdCardGiftcard />
+              {sidebarOpen && <span>Referrals</span>}
             </button>
           )}
 

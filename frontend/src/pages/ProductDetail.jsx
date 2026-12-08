@@ -33,6 +33,7 @@ import ProductReviews, {
 import ProductQA from "../components/ProductQA/ProductQA";
 import SizeGuide from "../components/SizeGuide/SizeGuide";
 import RelatedProducts from "../components/RelatedProducts/RelatedProducts";
+import CompleteTheKit from "../components/CompleteTheKit/CompleteTheKit";
 import NotifyMe from "../components/NotifyMe/NotifyMe";
 import PriceHistoryChart from "../components/PriceHistoryChart/PriceHistoryChart";
 import VirtualTryOnModal from "../components/VirtualTryOn/VirtualTryOnModal";
@@ -1432,6 +1433,8 @@ const ProductDetail = () => {
         {/* =====================================================
             RELATED PRODUCTS ("You May Also Like" - Live API)
         ===================================================== */}
+        <CompleteTheKit productId={id} currentProductSize={selectedSize} />
+
         <RelatedProducts productId={id} title="You May Also Like" />
 
         {/* =====================================================

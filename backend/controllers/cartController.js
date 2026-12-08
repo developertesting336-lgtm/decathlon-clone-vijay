@@ -3,6 +3,8 @@ import Product from "../models/Product.js";
 import Offer from "../models/Offer.js";
 import { calculateBestOfferForProduct, syncOfferStatuses } from "./offerController.js";
 import { validateAndPriceCustomization } from "../utils/customizationHelper.js";
+import { findAndEvaluateBestBundle } from "../utils/bundlePricingHelper.js";
+import KitBundle from "../models/KitBundle.js";
 
 const CART_PRODUCT_SELECT =
   "name description price discountPrice images brand stock size color variants customizationConfig league team merchType";
@@ -223,8 +225,15 @@ const getCart = async (req, res) => {
         cart: {
           items: [],
         },
+        bundleSummary: {
+          bundleDiscount: 0,
+          appliedBundle: null,
+          matchedProductIds: [],
+        },
       });
     }
+
+    const bundleSummary = await findAndEvaluateBestBundle(cart.items || []);
 
     /*
     ========================================
@@ -234,6 +243,7 @@ const getCart = async (req, res) => {
 
     return res.status(200).json({
       cart,
+      bundleSummary,
     });
   } catch (error) {
     console.error("Get Cart Error:", error);
@@ -255,7 +265,7 @@ const updateCartQuantity = async (req, res) => {
   try {
     const { productId } = req.params;
 
-    const { quantity, size = "", oldSize, newSize, cartItemId } = req.body;
+    const { quantity, size = "", oldSize, newSize, cartItemId, customization } = req.body;
 
     /* ========================================
          VALIDATION
@@ -267,7 +277,7 @@ const updateCartQuantity = async (req, res) => {
       });
     }
 
-    if (!quantity || Number(quantity) < 1) {
+    if (customization === undefined && (!quantity || Number(quantity) < 1)) {
       return res.status(400).json({
         message: "Quantity must be at least 1",
       });
@@ -519,10 +529,25 @@ const updateCartQuantity = async (req, res) => {
     }
 
     /* ========================================
-         UPDATE QUANTITY
+         UPDATE QUANTITY & OPTIONAL CUSTOMIZATION
       ======================================== */
 
-    item.quantity = Number(quantity);
+    if (customization !== undefined) {
+      let customData;
+      try {
+        customData = validateAndPriceCustomization(product, customization);
+      } catch (customErr) {
+        return res.status(customErr.statusCode || 400).json({
+          message: customErr.message || "Invalid jersey customization",
+        });
+      }
+      item.customization = customData.customization;
+      item.customizationKey = customData.customizationKey;
+    }
+
+    if (quantity !== undefined && Number(quantity) >= 1) {
+      item.quantity = Number(quantity);
+    }
 
     await cart.save();
 
@@ -535,10 +560,12 @@ const updateCartQuantity = async (req, res) => {
       select:
         CART_PRODUCT_SELECT,
     });
+    const bundleSummary = await findAndEvaluateBestBundle(updatedCart.items || []);
 
     return res.status(200).json({
-      message: "Cart quantity updated",
+      message: customization !== undefined ? "Cart customization updated" : "Cart quantity updated",
       cart: updatedCart,
+      bundleSummary,
     });
   } catch (error) {
     console.error("Update Cart Error:", error);
@@ -774,4 +801,114 @@ const syncCart = async (req, res) => {
 };
 
 
-export { addToCart, getCart, updateCartQuantity, removeFromCart, clearCart, syncCart };
+const addBundleToCart = async (req, res) => {
+  try {
+    const { bundleId, selections = [] } = req.body;
+
+    if (!Array.isArray(selections) || selections.length === 0) {
+      return res.status(400).json({
+        message: "At least one kit item selection is required",
+      });
+    }
+
+    if (bundleId) {
+      const bundle = await KitBundle.findById(bundleId).lean();
+      if (!bundle || !bundle.isActive) {
+        return res.status(404).json({
+          message: "Kit bundle not found or inactive",
+        });
+      }
+    }
+
+    let cart = await Cart.findOne({ user: req.user.id });
+    if (!cart) {
+      cart = await Cart.create({ user: req.user.id, items: [] });
+    }
+
+    for (const sel of selections) {
+      const productId = sel?.productId || sel?.product;
+      const quantity = Math.max(1, Number(sel?.quantity || 1));
+      const size = sel?.size || "";
+
+      if (!productId) {
+        return res.status(400).json({ message: "Product ID is required for each kit item" });
+      }
+
+      const product = await Product.findById(productId);
+      if (!product || !product.isActive) {
+        return res.status(404).json({ message: "One or more kit products are unavailable" });
+      }
+
+      if (
+        size &&
+        Array.isArray(product.size) &&
+        product.size.length > 0 &&
+        !product.size.includes(size)
+      ) {
+        return res.status(400).json({
+          message: `Selected size "${size}" is not available for ${product.name}`,
+        });
+      }
+
+      let customData;
+      try {
+        customData = validateAndPriceCustomization(product, sel?.customization);
+      } catch (customErr) {
+        return res.status(customErr.statusCode || 400).json({
+          message: customErr.message || "Invalid jersey customization",
+        });
+      }
+
+      const existingItem = cart.items.find(
+        (item) =>
+          item.product.toString() === String(productId) &&
+          (item.size || "") === size &&
+          (item.customizationKey || "") === customData.customizationKey,
+      );
+
+      if (existingItem) {
+        const newQty = Number(existingItem.quantity) + quantity;
+        if (newQty > product.stock) {
+          return res.status(400).json({
+            message: `Only ${product.stock} items available for ${product.name}`,
+          });
+        }
+        existingItem.quantity = newQty;
+      } else {
+        if (quantity > product.stock) {
+          return res.status(400).json({
+            message: `Only ${product.stock} items available for ${product.name}`,
+          });
+        }
+        cart.items.push({
+          product: productId,
+          quantity,
+          size,
+          customization: customData.customization,
+          customizationKey: customData.customizationKey,
+        });
+      }
+    }
+
+    await cart.save();
+
+    const updatedCart = await Cart.findById(cart._id).populate({
+      path: "items.product",
+      select: CART_PRODUCT_SELECT,
+    });
+    const bundleSummary = await findAndEvaluateBestBundle(updatedCart.items || []);
+
+    return res.status(200).json({
+      message: "Kit added to cart",
+      cart: updatedCart,
+      bundleSummary,
+    });
+  } catch (error) {
+    console.error("Add Bundle To Cart Error:", error);
+    return res.status(500).json({
+      message: error.message || "Failed to add kit bundle to cart",
+    });
+  }
+};
+
+export { addToCart, addBundleToCart, getCart, updateCartQuantity, removeFromCart, clearCart, syncCart };

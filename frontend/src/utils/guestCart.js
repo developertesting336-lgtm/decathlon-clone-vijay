@@ -192,6 +192,53 @@ export const updateGuestCartSize = (
   return items;
 };
 
+export const updateGuestCartCustomization = (
+  productId,
+  size = "",
+  oldCustomizationKey = "",
+  customization = null,
+) => {
+  const pId = String(productId);
+  const items = getGuestCart();
+  const index = items.findIndex(
+    (item) =>
+      String(item.productId || item.product?._id) === pId &&
+      String(item.size || "") === String(size || "") &&
+      String(item.customizationKey || "") === String(oldCustomizationKey || ""),
+  );
+  if (index === -1) return items;
+
+  const target = items[index];
+  const product = target.product || {};
+  const config = product.customizationConfig || {};
+  const playerName = String(customization?.playerName || "").trim().toUpperCase();
+  const playerNumber = String(customization?.playerNumber || "").trim();
+  const patch = String(customization?.patch || "").trim();
+  const isCustomized = Boolean(
+    customization?.isCustomized && (playerName || playerNumber || patch),
+  );
+
+  let extraFee = 0;
+  if (isCustomized) {
+    const baseFee =
+      playerName || playerNumber ? Math.max(0, Number(config.customizationFee || 0)) : 0;
+    const matchedPatch = (config.availablePatches || []).find(
+      (p) => String(p?.name || "").trim().toLowerCase() === patch.toLowerCase(),
+    );
+    const patchFee = matchedPatch ? Math.max(0, Number(matchedPatch.price || 0)) : 0;
+    extraFee = Math.round((baseFee + patchFee) * 100) / 100;
+  }
+
+  const nextCustom = isCustomized
+    ? { isCustomized: true, playerName, playerNumber, patch, extraFee }
+    : { isCustomized: false, playerName: "", playerNumber: "", patch: "", extraFee: 0 };
+
+  target.customization = nextCustom;
+  target.customizationKey = buildGuestCustomizationKey(nextCustom);
+  saveGuestCart(items);
+  return items;
+};
+
 export const removeFromGuestCart = (
   productId,
   size = "",

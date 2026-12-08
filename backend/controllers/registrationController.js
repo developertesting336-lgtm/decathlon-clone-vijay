@@ -1,6 +1,10 @@
 import User from "../models/User.js";
 import jwt from "jsonwebtoken";
 import { issueOtp, consumeOtp } from "../utils/otpHelper.js";
+import {
+  applyReferralOnSignup,
+  ensureUserReferralCode,
+} from "../services/referralService.js";
 
 const parseAndValidateRegistrationTarget = (body) => {
   const { type, email, phone } = body;
@@ -111,6 +115,16 @@ const verifyRegistrationOtp = async (req, res) => {
       phone: normalizedPhone,
       role: "user",
     });
+
+    await ensureUserReferralCode(user._id).catch(() => {});
+    if (req.body.referralCode) {
+      await applyReferralOnSignup({
+        newUser: user,
+        referralCode: req.body.referralCode,
+      }).catch((refErr) =>
+        console.warn("Registration referral warning:", refErr.message),
+      );
+    }
 
     const token = jwt.sign(
       { id: user._id, role: user.role },

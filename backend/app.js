@@ -17,6 +17,8 @@ import jwt from "jsonwebtoken";
 import adminRoutes from "./routes/adminRoutes.js";
 import categoryRoutes from "./routes/categoryRoutes.js";
 import productRoutes from "./routes/productRoutes.js";
+import bundleRoutes from "./routes/bundleRoutes.js";
+import referralRoutes from "./routes/referralRoutes.js";
 import cartRoutes from "./routes/cartRoutes.js";
 import wishlistRoutes from "./routes/wishlistRoutes.js";
 import addressRoutes from "./routes/addressRoutes.js";
@@ -219,6 +221,12 @@ app.use("/api/try-on", tryOnRoutes);
 app.use("/try-on", tryOnRoutes);
 
 app.use("/api/products", productRoutes);
+
+app.use("/api/bundles", bundleRoutes);
+app.use("/bundles", bundleRoutes);
+
+app.use("/api/referrals", referralRoutes);
+app.use("/referrals", referralRoutes);
 
 app.use("/api/cart", cartRoutes);
 

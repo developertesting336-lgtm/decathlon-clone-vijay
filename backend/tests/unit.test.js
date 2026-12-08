@@ -713,3 +713,214 @@ test("calculateCheckoutTotals includes server-computed customization fee in orde
   assert.equal(result.deliveryCharge, 0);
   assert.equal(result.totalAmount, 5296);
 });
+
+test("evaluateBundlesForCart applies best qualifying bundle and rejects partial or expired bundles", async () => {
+  const { evaluateBundlesForCart } = await import("../utils/bundlePricingHelper.js");
+
+  const prodA = { _id: "650000000000000000000101", name: "Jersey", price: 2000, discountPrice: 0 };
+  const prodB = { _id: "650000000000000000000102", name: "Shorts", price: 1000, discountPrice: 0 };
+  const prodC = { _id: "650000000000000000000103", name: "Socks", price: 500, discountPrice: 0 };
+
+  const activeBundle = {
+    _id: "650000000000000000000201",
+    title: "Matchday Kit",
+    isActive: true,
+    discountType: "percentage",
+    discountValue: 10,
+    minItemsForDiscount: 2,
+    items: [
+      { product: prodA._id, isRequired: true, defaultQuantity: 1 },
+      { product: prodB._id, isRequired: true, defaultQuantity: 1 },
+      { product: prodC._id, isRequired: false, defaultQuantity: 1 },
+    ],
+  };
+
+  const expiredBundle = {
+    _id: "650000000000000000000202",
+    title: "Expired Kit",
+    isActive: true,
+    validUntil: new Date("2020-01-01"),
+    discountType: "flat",
+    discountValue: 1000,
+    minItemsForDiscount: 2,
+    items: [
+      { product: prodA._id, isRequired: true, defaultQuantity: 1 },
+      { product: prodB._id, isRequired: true, defaultQuantity: 1 },
+    ],
+  };
+
+  // Full 2-item required match -> 10% of 3000 = 300
+  const fullRes = evaluateBundlesForCart(
+    [
+      { product: prodA, quantity: 1 },
+      { product: prodB, quantity: 1 },
+    ],
+    [activeBundle, expiredBundle],
+  );
+  assert.equal(fullRes.bundleDiscount, 300);
+  assert.equal(fullRes.appliedBundle.title, "Matchday Kit");
+
+  // Missing required item (prodB) -> 0 discount
+  const partialRes = evaluateBundlesForCart(
+    [
+      { product: prodA, quantity: 1 },
+      { product: prodC, quantity: 1 },
+    ],
+    [activeBundle],
+  );
+  assert.equal(partialRes.bundleDiscount, 0);
+  assert.equal(partialRes.appliedBundle, null);
+});
+
+test("calculateCheckoutTotals deducts qualifying bundleDiscount from totalAmount", async () => {
+  const { calculateCheckoutTotals } = await import("../services/checkoutPricingService.js");
+
+  const prodA = {
+    _id: "650000000000000000000101",
+    name: "Jersey",
+    isActive: true,
+    stock: 10,
+    price: 2000,
+    discountPrice: 0,
+  };
+  const prodB = {
+    _id: "650000000000000000000102",
+    name: "Shorts",
+    isActive: true,
+    stock: 10,
+    price: 1000,
+    discountPrice: 0,
+  };
+
+  const result = await calculateCheckoutTotals({
+    userId: null,
+    cartItems: [
+      { product: prodA, quantity: 1, size: "L" },
+      { product: prodB, quantity: 1, size: "L" },
+    ],
+    deliveryOption: "standard",
+    bundlesOverride: [
+      {
+        _id: "650000000000000000000201",
+        title: "Matchday Kit",
+        isActive: true,
+        discountType: "flat",
+        discountValue: 450,
+        minItemsForDiscount: 2,
+        items: [
+          { product: prodA._id, isRequired: true, defaultQuantity: 1 },
+          { product: prodB._id, isRequired: true, defaultQuantity: 1 },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(result.subtotal, 3000);
+  assert.equal(result.bundleDiscount, 450);
+  assert.equal(result.appliedBundle.title, "Matchday Kit");
+  assert.equal(result.totalAmount, 2550);
+});
+
+test("validateReferralSignupEligibility blocks self-referral and disabled program", async () => {
+  const { validateReferralSignupEligibility, generateReferralCodeCandidate } =
+    await import("../services/referralService.js");
+
+  const code = generateReferralCodeCandidate("Vijay");
+  assert.match(code, /^DCL-[A-Z0-9]+$/);
+
+  const settings = { isEnabled: true };
+  const referrer = { _id: "u1", email: "a@test.com", phone: "9999999999" };
+
+  // Self-referral by ID
+  assert.equal(
+    validateReferralSignupEligibility({
+      referrer,
+      referee: { _id: "u1", email: "b@test.com", phone: "8888888888" },
+      settings,
+    }).ok,
+    false,
+  );
+
+  // Self-referral by email
+  assert.equal(
+    validateReferralSignupEligibility({
+      referrer,
+      referee: { _id: "u2", email: "A@test.com", phone: "8888888888" },
+      settings,
+    }).ok,
+    false,
+  );
+
+  // Disabled program
+  assert.equal(
+    validateReferralSignupEligibility({
+      referrer,
+      referee: { _id: "u2", email: "b@test.com", phone: "8888888888" },
+      settings: { isEnabled: false },
+    }).ok,
+    false,
+  );
+
+  // Valid referral
+  assert.equal(
+    validateReferralSignupEligibility({
+      referrer,
+      referee: { _id: "u2", email: "b@test.com", phone: "8888888888" },
+      settings,
+    }).ok,
+    true,
+  );
+});
+
+test("evaluateReferralOrderQualification enforces minOrderAmount, trigger status, and non-cancelled state", async () => {
+  const { evaluateReferralOrderQualification } = await import(
+    "../services/referralService.js"
+  );
+
+  const settings = {
+    isEnabled: true,
+    minQualifyingOrderAmount: 999,
+    rewardTriggerStatus: "delivered",
+  };
+  const pendingRef = { status: "pending" };
+
+  // Delivered and >= 999 -> qualifies
+  assert.equal(
+    evaluateReferralOrderQualification({
+      referral: pendingRef,
+      order: { orderStatus: "delivered", paymentStatus: "paid", totalAmount: 1200 },
+      settings,
+    }),
+    true,
+  );
+
+  // Below minOrderAmount -> rejected
+  assert.equal(
+    evaluateReferralOrderQualification({
+      referral: pendingRef,
+      order: { orderStatus: "delivered", paymentStatus: "paid", totalAmount: 500 },
+      settings,
+    }),
+    false,
+  );
+
+  // Confirmed only when trigger is delivered -> rejected
+  assert.equal(
+    evaluateReferralOrderQualification({
+      referral: pendingRef,
+      order: { orderStatus: "confirmed", paymentStatus: "pending", totalAmount: 1200 },
+      settings,
+    }),
+    false,
+  );
+
+  // Already rewarded -> rejected (idempotency)
+  assert.equal(
+    evaluateReferralOrderQualification({
+      referral: { status: "rewarded" },
+      order: { orderStatus: "delivered", paymentStatus: "paid", totalAmount: 1200 },
+      settings,
+    }),
+    false,
+  );
+});

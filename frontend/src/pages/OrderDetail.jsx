@@ -455,6 +455,15 @@ const OrderDetail = () => {
                   <span>- {formatPrice(order.discount)}</span>
                 </div>
               )}
+              {order.bundleDiscount > 0 && (
+                <div className="price-row discount">
+                  <span>
+                    Kit Bundle
+                    {order.appliedBundle?.title ? ` (${order.appliedBundle.title})` : ""}
+                  </span>
+                  <span>- {formatPrice(order.bundleDiscount)}</span>
+                </div>
+              )}
               {order.giftCardDiscount > 0 && (
                 <div className="price-row discount">
                   <span>

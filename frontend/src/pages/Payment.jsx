@@ -716,6 +716,7 @@ const Payment = () => {
 
       const cartRes = await api.get("/cart", getAuthConfig());
       const items = cartRes.data?.cart?.items || [];
+      const cartBundleSummary = cartRes.data?.bundleSummary || null;
 
       if (!items.length) {
         toast.error("Your cart is empty");
@@ -794,9 +795,19 @@ const Payment = () => {
         deliveryOption === "standard" ? (subtotal >= 999 ? 0 : 49) : 0;
 
       let couponDiscount = 0;
-      const coupon = checkoutData?.appliedCoupon;
+      let coupon = checkoutData?.appliedCoupon;
+      if (!coupon) {
+        try {
+          const savedCoupon = sessionStorage.getItem("applied_coupon");
+          if (savedCoupon) coupon = JSON.parse(savedCoupon);
+        } catch {
+          coupon = null;
+        }
+      }
       if (coupon) {
-        couponDiscount = Number(coupon.discountAmount || 0);
+        couponDiscount = Number(
+          coupon.discountAmount ?? coupon.discount ?? 0,
+        );
       }
 
       const customFeeTotal = orderItems.reduce(
@@ -809,7 +820,14 @@ const Payment = () => {
         0,
       );
       const discount = Math.max(0, totalMRP - Math.max(0, subtotal - customFeeTotal));
-      const totalAmount = Math.max(0, subtotal - couponDiscount + deliveryCharge);
+      const bundleDiscount = Math.min(
+        subtotal,
+        Math.max(0, Number(cartBundleSummary?.bundleDiscount || 0)),
+      );
+      const totalAmount = Math.max(
+        0,
+        subtotal - couponDiscount - bundleDiscount + deliveryCharge,
+      );
 
       setOrder({
         _id: null,
@@ -819,8 +837,11 @@ const Payment = () => {
         subtotal,
         totalMRP: totalMRP > 0 ? totalMRP : subtotal,
         discount,
+        bundleDiscount,
+        appliedBundle: cartBundleSummary?.appliedBundle || null,
         couponDiscount,
-        couponCode: checkoutData?.couponCode || "",
+        couponCode:
+          checkoutData?.couponCode || coupon?.couponCode || coupon?.code || "",
         deliveryCharge,
         totalAmount,
         paymentStatus: "pending",
@@ -1268,6 +1289,8 @@ const Payment = () => {
 
   const discount = Number(order?.discount || 0);
 
+  const bundleDiscount = Number(order?.bundleDiscount || 0);
+
   const couponDiscount = Number(order?.couponDiscount || 0);
 
   const couponCode = order?.couponCode || "";
@@ -1310,7 +1333,8 @@ const Payment = () => {
         .join(", ")
     : "No delivery address specified";
 
-  const totalSavings = discount + couponDiscount + giftCardDiscount + walletUsed;
+  const totalSavings =
+    discount + bundleDiscount + couponDiscount + giftCardDiscount + walletUsed;
 
   const handleApplyGiftCard = async (e) => {
     e.preventDefault();
@@ -1949,6 +1973,17 @@ const Payment = () => {
                     </div>
                   ) : null;
                 })()}
+
+                {bundleDiscount > 0 && (
+                  <div className="payment-summary-row discount-row">
+                    <span>
+                      Kit Bundle ({order?.appliedBundle?.title || "Bundle"})
+                    </span>
+                    <strong className="payment-discount-val">
+                      -{formatPrice(bundleDiscount)}
+                    </strong>
+                  </div>
+                )}
 
                 {couponCode && couponDiscount > 0 && (
                   <div className="payment-summary-row coupon-row">

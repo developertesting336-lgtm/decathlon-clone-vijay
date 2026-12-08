@@ -187,6 +187,8 @@ const Delivery = () => {
   // Revalidate coupon if cart total changes while on checkout
   const activeCouponCode = appliedCoupon?.couponCode;
   useEffect(() => {
+    if (loading) return;
+
     if (cartItems.length === 0 && activeCouponCode) {
       setAppliedCoupon(null);
       return;
@@ -228,7 +230,7 @@ const Delivery = () => {
         isCancelled = true;
       };
     }
-  }, [totalAmount, cartItems.length, activeCouponCode]);
+  }, [loading, totalAmount, cartItems.length, activeCouponCode]);
 
   const handleAddressChange = () => {
     setAddressDrawerOpen(true);

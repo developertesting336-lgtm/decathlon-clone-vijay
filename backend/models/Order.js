@@ -138,6 +138,30 @@ const orderSchema = new mongoose.Schema(
       min: 0,
     },
 
+    bundleDiscount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    appliedBundle: {
+      bundleId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "KitBundle",
+        default: null,
+      },
+      title: {
+        type: String,
+        trim: true,
+        default: "",
+      },
+      bundleDiscount: {
+        type: Number,
+        default: 0,
+        min: 0,
+      },
+    },
+
     deliveryCharge: {
       type: Number,
       default: 0,

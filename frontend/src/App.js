@@ -18,6 +18,7 @@ import Profile from "./pages/Profile";
 import MyAccount from "./pages/MyAccount";
 import OrderDetail from "./pages/OrderDetail";
 import AccountOverview from "./pages/AccountOverview";
+import ReferAndEarn from "./pages/ReferAndEarn";
 import Wishlist from "./pages/Wishlist";
 import GiftCards from "./pages/GiftCards";
 import ProductDetail from "./pages/ProductDetail";
@@ -144,6 +145,7 @@ function App() {
             <Route path="/profile" element={<Profile />} />
 
             <Route path="/account" element={<AccountRoute />} />
+            <Route path="/account/referrals" element={<ReferAndEarn />} />
 
             <Route path="/account/orders-returns" element={<MyAccount />} />
             <Route path="/account/orders/:orderId" element={<OrderDetail />} />

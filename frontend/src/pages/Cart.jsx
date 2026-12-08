@@ -2,6 +2,7 @@ import {
   getGuestCart,
   updateGuestCartQuantity,
   updateGuestCartSize,
+  updateGuestCartCustomization,
   removeFromGuestCart,
   clearGuestCart as clearStorageGuestCart,
 } from "../utils/guestCart";
@@ -30,6 +31,7 @@ import toast from "react-hot-toast";
 import api from "../api/axios";
 import DecathlonLogo from "../components/DecathlonLogo";
 import CartSizeModal from "../components/CartSizeModal";
+import JerseyCustomizer from "../components/JerseyCustomizer/JerseyCustomizer";
 import AddressDrawer from "../components/AddressDrawer";
 import ApplyCoupon from "../components/ApplyCoupon/ApplyCoupon";
 import LoadingSpinner from "../components/common/LoadingSpinner";
@@ -51,6 +53,11 @@ const getMRP = (item) => Number(getProduct(item).price || 0);
 const Cart = () => {
   const navigate = useNavigate();
   const [cartItems, setCartItems] = useState([]);
+  const [bundleSummary, setBundleSummary] = useState({
+    bundleDiscount: 0,
+    appliedBundle: null,
+    matchedProductIds: [],
+  });
   const [couponBanner, setCouponBanner] = useState(null);
   const [loading, setLoading] = useState(true);
   const [updatingProduct, setUpdatingProduct] = useState("");
@@ -58,6 +65,90 @@ const Cart = () => {
   const [selectedCartItem, setSelectedCartItem] = useState(null);
   const [selectedSize, setSelectedSize] = useState("");
   const [updatingSize, setUpdatingSize] = useState(false);
+
+  const [customizingItem, setCustomizingItem] = useState(null);
+  const [customDraft, setCustomDraft] = useState({
+    isCustomized: false,
+    playerName: "",
+    playerNumber: "",
+    patch: "",
+  });
+  const [savingCustom, setSavingCustom] = useState(false);
+
+  const openCustomizeModal = (item) => {
+    const existing = item?.customization;
+    setCustomizingItem(item);
+    setCustomDraft({
+      isCustomized: Boolean(existing?.isCustomized),
+      playerName: existing?.playerName || "",
+      playerNumber: existing?.playerNumber || "",
+      patch: existing?.patch || "",
+    });
+  };
+
+  const handleSaveCustomization = async () => {
+    if (!customizingItem) return;
+    const prod = getProduct(customizingItem);
+    const pId = getProductId(customizingItem);
+    const config = prod?.customizationConfig || {};
+
+    if (customDraft.isCustomized) {
+      const hasAny = Boolean(
+        customDraft.playerName?.trim() ||
+          customDraft.playerNumber?.trim() ||
+          customDraft.patch?.trim(),
+      );
+      if (!hasAny) {
+        toast.error("Enter a player name, number, or select a patch");
+        return;
+      }
+      if (customDraft.playerNumber) {
+        const num = Number(customDraft.playerNumber);
+        const minNum = config.minNumber !== undefined ? Number(config.minNumber) : 1;
+        const maxNum = config.maxNumber !== undefined ? Number(config.maxNumber) : 99;
+        if (Number.isNaN(num) || num < minNum || num > maxNum) {
+          toast.error(`Squad number must be between ${minNum} and ${maxNum}`);
+          return;
+        }
+      }
+    }
+
+    const token = localStorage.getItem("token");
+    if (!token) {
+      const updated = updateGuestCartCustomization(
+        pId,
+        customizingItem.size || "",
+        customizingItem.customizationKey || "",
+        customDraft,
+      );
+      setCartItems(updated);
+      setCustomizingItem(null);
+      toast.success("Jersey customisation updated!");
+      return;
+    }
+
+    try {
+      setSavingCustom(true);
+      await api.put(
+        `/cart/${pId}`,
+        {
+          cartItemId: customizingItem._id,
+          size: customizingItem.size || "",
+          quantity: getQuantity(customizingItem),
+          customization: customDraft,
+        },
+        getAuthConfig(),
+      );
+      await fetchCart();
+      window.dispatchEvent(new Event("cartUpdated"));
+      setCustomizingItem(null);
+      toast.success("Jersey customisation updated!");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to update customisation");
+    } finally {
+      setSavingCustom(false);
+    }
+  };
   const [addressDrawerOpen, setAddressDrawerOpen] = useState(false);
   const [selectedAddress, setSelectedAddress] = useState(null);
   const [couponModalOpen, setCouponModalOpen] = useState(false);
@@ -110,6 +201,13 @@ const Cart = () => {
       const response = await api.get("/cart", getAuthConfig());
       const items = response.data.cart?.items || [];
       setCartItems(Array.isArray(items) ? items : []);
+      setBundleSummary(
+        response.data.bundleSummary || {
+          bundleDiscount: 0,
+          appliedBundle: null,
+          matchedProductIds: [],
+        },
+      );
     } catch (error) {
       console.error("Fetch Cart Error:", error);
       setCartItems([]);
@@ -237,13 +335,21 @@ const Cart = () => {
     totalMRP - Math.max(0, totalAmount - totalCustomizationFee),
   );
 
+  const bundleDiscount = Math.min(
+    totalAmount,
+    Math.max(0, Number(bundleSummary?.bundleDiscount || 0)),
+  );
   const couponDiscount = appliedCoupon
     ? Number(appliedCoupon.discount || 0)
     : 0;
-  const finalPayable = appliedCoupon
+  const basePayable = appliedCoupon
     ? Number(appliedCoupon.finalAmount || 0)
     : totalAmount;
-  const totalSavedOverall = totalSavings + couponDiscount;
+  const finalPayable = Math.max(
+    0,
+    Math.round((basePayable - bundleDiscount) * 100) / 100,
+  );
+  const totalSavedOverall = totalSavings + couponDiscount + bundleDiscount;
 
   const activeCouponCode = appliedCoupon?.couponCode;
 
@@ -764,6 +870,25 @@ const Cart = () => {
                           <h3 className="cart-item-name">{displayName || product?.name}</h3>
                         </div>
 
+                        {bundleSummary?.appliedBundle &&
+                          Array.isArray(bundleSummary.matchedProductIds) &&
+                          bundleSummary.matchedProductIds.includes(String(productId)) && (
+                            <div
+                              style={{
+                                margin: "4px 0",
+                                display: "inline-block",
+                                fontSize: "11px",
+                                fontWeight: 700,
+                                color: "#15803d",
+                                background: "#dcfce7",
+                                padding: "2px 8px",
+                                borderRadius: "999px",
+                              }}
+                            >
+                              Part of {bundleSummary.appliedBundle.title}
+                            </div>
+                          )}
+
                         {item?.customization?.isCustomized && (
                           <div
                             style={{
@@ -793,6 +918,31 @@ const Cart = () => {
                             <span>
                               (+₹{Number(item.customization.extraFee || 0).toLocaleString("en-IN")})
                             </span>
+                          </div>
+                        )}
+
+                        {product?.customizationConfig?.isCustomizable && (
+                          <div style={{ margin: "4px 0 8px" }}>
+                            <button
+                              type="button"
+                              onClick={() => openCustomizeModal(item)}
+                              style={{
+                                background: item?.customization?.isCustomized
+                                  ? "#f1f5f9"
+                                  : "#eff6ff",
+                                color: "#007dbc",
+                                border: "1px solid #bfdbfe",
+                                borderRadius: "6px",
+                                padding: "5px 10px",
+                                fontSize: "12px",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {item?.customization?.isCustomized
+                                ? "Edit Jersey Customisation"
+                                : "+ Customise Jersey (Name / Number / Patch)"}
+                            </button>
                           </div>
                         )}
 
@@ -967,6 +1117,15 @@ const Cart = () => {
                   </div>
                 )}
 
+                {bundleDiscount > 0 && (
+                  <div className="summary-row summary-saving">
+                    <span>
+                      Kit Bundle ({bundleSummary?.appliedBundle?.title || "Bundle"})
+                    </span>
+                    <strong>-{formatPrice(bundleDiscount)}</strong>
+                  </div>
+                )}
+
                 {appliedCoupon && couponDiscount > 0 && (
                   <div className="summary-row summary-saving summary-coupon-row">
                     <span>Coupon Discount</span>
@@ -1066,6 +1225,116 @@ const Cart = () => {
         onCouponApplied={handleCouponApplied}
         onRemoveCoupon={handleRemoveCoupon}
       />
+
+      {customizingItem && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+            zIndex: 1200,
+          }}
+          onClick={() => setCustomizingItem(null)}
+        >
+          <div
+            style={{
+              background: "#ffffff",
+              borderRadius: "12px",
+              width: "100%",
+              maxWidth: "560px",
+              maxHeight: "90vh",
+              overflowY: "auto",
+              padding: "20px",
+              boxShadow: "0 20px 50px rgba(0, 0, 0, 0.25)",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: "12px",
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: "17px", color: "#0f172a" }}>
+                {getProduct(customizingItem)?.name || "Customise Jersey"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCustomizingItem(null)}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  fontSize: "20px",
+                  cursor: "pointer",
+                  color: "#64748b",
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <JerseyCustomizer
+              product={getProduct(customizingItem)}
+              basePrice={
+                Number(getProduct(customizingItem)?.discountPrice) > 0
+                  ? Number(getProduct(customizingItem)?.discountPrice)
+                  : Number(getProduct(customizingItem)?.price || 0)
+              }
+              value={customDraft}
+              onChange={setCustomDraft}
+              previewImageUrl={getImageUrl(
+                getProduct(customizingItem)?.images?.[0] || "",
+              )}
+            />
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: "10px",
+                marginTop: "14px",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setCustomizingItem(null)}
+                style={{
+                  padding: "9px 16px",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                  background: "#f8fafc",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveCustomization}
+                disabled={savingCustom}
+                style={{
+                  padding: "9px 18px",
+                  borderRadius: "8px",
+                  border: "none",
+                  background: "#007dbc",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {savingCustom ? "Saving..." : "Save Customisation"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };

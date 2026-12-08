@@ -124,6 +124,14 @@ const AccountOverview = () => {
       badge: "Gift",
       onClick: () => navigate("/gift-cards"),
     },
+    {
+      title: "Refer & Earn",
+      description: "Invite friends & earn wallet rewards on their first order",
+      icon: <FiAward />,
+      colorClass: "theme-emerald",
+      badge: "Earn",
+      onClick: () => navigate("/account/referrals"),
+    },
   ];
 
   const secondaryQuickLinks = [

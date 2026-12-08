@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import { IoHomeOutline } from "react-icons/io5";
 import { MdCheckCircleOutline } from "react-icons/md";
@@ -14,11 +14,65 @@ import "../styles/UserRegister.css";
 
 const UserRegister = () => {
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [registerType, setRegisterType] = useState("email");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [referralCode, setReferralCode] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return (
+      params.get("ref") ||
+      sessionStorage.getItem("pending_referral_code") ||
+      ""
+    ).toUpperCase();
+  });
+  const [referralStatus, setReferralStatus] = useState(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const refParam = params.get("ref");
+    if (refParam) {
+      const upper = refParam.trim().toUpperCase();
+      setReferralCode(upper);
+      sessionStorage.setItem("pending_referral_code", upper);
+    }
+  }, [location.search]);
+
+  useEffect(() => {
+    const clean = referralCode.trim().toUpperCase();
+    if (!clean) {
+      setReferralStatus(null);
+      sessionStorage.removeItem("pending_referral_code");
+      return;
+    }
+    sessionStorage.setItem("pending_referral_code", clean);
+    const timer = setTimeout(() => {
+      api
+        .get(`/referrals/validate/${encodeURIComponent(clean)}`)
+        .then((res) => {
+          if (res.data?.valid) {
+            setReferralStatus({
+              valid: true,
+              message: `Invited by ${res.data.referrerName}! Get ₹${res.data.refereeRewardAmount} welcome wallet bonus.`,
+            });
+          } else {
+            setReferralStatus({
+              valid: false,
+              message: res.data?.message || "Invalid referral code",
+            });
+          }
+        })
+        .catch((err) => {
+          setReferralStatus({
+            valid: false,
+            message: err.response?.data?.message || "Invalid referral code",
+          });
+        });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [referralCode]);
 
   const handleNext = async () => {
     const value = registerType === "email" ? email.trim() : phone.trim();
@@ -63,6 +117,7 @@ const UserRegister = () => {
           type: registerType,
           email: registerType === "email" ? value : "",
           phone: registerType === "phone" ? value : "",
+          referralCode: referralCode.trim().toUpperCase(),
         },
       });
     } catch (error) {
@@ -142,6 +197,30 @@ const UserRegister = () => {
               />
             </div>
           )}
+
+          <div className="user-register-field">
+            <label>Referral Code (Optional)</label>
+            <input
+              type="text"
+              value={referralCode}
+              onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+              placeholder="e.g. DCL-VIJAY12"
+              disabled={loading}
+            />
+            {referralStatus && (
+              <small
+                style={{
+                  display: "block",
+                  marginTop: "6px",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  color: referralStatus.valid ? "#15803d" : "#b91c1c",
+                }}
+              >
+                {referralStatus.message}
+              </small>
+            )}
+          </div>
 
           <button
             type="button"

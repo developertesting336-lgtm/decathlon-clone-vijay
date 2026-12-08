@@ -1,0 +1,209 @@
+.referrals-admin-page {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.referrals-admin-header h1 {
+  margin: 0 0 4px;
+  font-size: 24px;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.referrals-admin-header p {
+  margin: 0;
+  font-size: 14px;
+  color: #64748b;
+}
+
+.referrals-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+}
+
+.referrals-kpi-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.referrals-kpi-card span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  text-transform: uppercase;
+}
+
+.referrals-kpi-card strong {
+  font-size: 24px;
+  color: #0f172a;
+}
+
+.referrals-settings-card,
+.referrals-table-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.referrals-settings-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.referrals-settings-top h2,
+.referrals-table-toolbar h2 {
+  margin: 0;
+  font-size: 17px;
+  color: #0f172a;
+}
+
+.referrals-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.referrals-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.referrals-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.referrals-field label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.referrals-field input,
+.referrals-field select {
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.referrals-settings-actions {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.referrals-settings-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #007dbc;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.referrals-table-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.referrals-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 6px 10px;
+  min-width: 260px;
+}
+
+.referrals-search input {
+  border: none;
+  outline: none;
+  width: 100%;
+  font-size: 13px;
+}
+
+.referrals-table-wrap {
+  overflow-x: auto;
+}
+
+.referrals-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.referrals-table th,
+.referrals-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.referrals-table th {
+  font-size: 12px;
+  color: #64748b;
+  text-transform: uppercase;
+}
+
+.ref-sub {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.ref-status-pill {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.ref-status-pill.rewarded {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.ref-status-pill.pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.ref-status-pill.cancelled {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.referrals-empty {
+  padding: 28px;
+  text-align: center;
+  color: #64748b;
+}

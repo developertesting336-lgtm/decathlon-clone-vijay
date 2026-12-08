@@ -11,6 +11,7 @@ import Users from "./pages/Users";
 import AddProduct from "./components/product/AddProduct";
 import EditProduct from "./components/product/EditProduct";
 import ViewProduct from "./components/product/ViewProduct";
+import KitBundles from "./pages/KitBundles";
 
 import Categories from "./pages/Categories";
 import AddCategory from "./components/category/AddCategory";
@@ -20,6 +21,7 @@ import Orders from "./pages/Orders";
 import Coupons from "./pages/Coupons";
 import GiftCards from "./pages/GiftCards";
 import Offers from "./pages/Offers";
+import Referrals from "./pages/Referrals";
 import AddCoupon from "./components/coupon/AddCoupon";
 import EditCoupon from "./components/coupon/EditCoupon";
 import Banners from "./pages/Banners";
@@ -128,6 +130,28 @@ function App() {
             <AdminProtectedRoute module="products" action="edit">
               <AdminLayout>
                 <EditProduct />
+              </AdminLayout>
+            </AdminProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/kit-bundles"
+          element={
+            <AdminProtectedRoute module="products" action="view">
+              <AdminLayout>
+                <KitBundles />
+              </AdminLayout>
+            </AdminProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/referrals"
+          element={
+            <AdminProtectedRoute module="users" action="view">
+              <AdminLayout>
+                <Referrals />
               </AdminLayout>
             </AdminProtectedRoute>
           }

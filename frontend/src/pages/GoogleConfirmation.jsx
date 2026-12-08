@@ -59,8 +59,15 @@ const GoogleConfirmation = () => {
     try {
       setLoading(true);
 
+      const pendingReferralCode = (
+        sessionStorage.getItem("pending_referral_code") || ""
+      )
+        .trim()
+        .toUpperCase();
+
       const response = await api.post("/login/google/confirm", {
         confirmationToken,
+        ...(pendingReferralCode ? { referralCode: pendingReferralCode } : {}),
       });
 
       const { token, user, message } = response.data || {};
@@ -68,6 +75,8 @@ const GoogleConfirmation = () => {
       if (!token || !user) {
         throw new Error("Authentication response did not contain session token or user profile");
       }
+
+      sessionStorage.removeItem("pending_referral_code");
 
       // Persist authenticated session
       localStorage.setItem("token", token);
