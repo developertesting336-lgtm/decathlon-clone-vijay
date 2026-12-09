@@ -12,10 +12,10 @@ const getApiUrls = () => {
   }
 
   const candidates = [
+    "https://decathlon-clone-backend.vercel.app/api",
     process.env.REACT_APP_API_URL,
     process.env.REACT_APP_FALLBACK_API_URL,
     "https://decathlon-clone-backend.onrender.com/api",
-    "https://decathlon-clone-backend.vercel.app/api",
   ]
     .filter((url) => url && !url.includes("decathlon-clone-pi"))
     .map((url) => url.replace(/\/+$/, ""));
