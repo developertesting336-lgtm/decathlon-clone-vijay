@@ -16,27 +16,12 @@ import {
   MdVisibilityOff,
 } from "react-icons/md";
 import toast from "react-hot-toast";
-import api from "../api/axios";
+import api, { getBackendBaseUrl } from "../api/axios";
 import { getCurrentAdminUser, hasPermission } from "../utils/rbac";
 import "../styles/AdminExtras.css";
 
 const PAGE_LIMIT = 20;
 const COMMENT_TRUNCATE_LIMIT = 110;
-
-const getBackendBaseUrl = () => {
-  if (
-    typeof window !== "undefined" &&
-    (window.location.hostname === "localhost" ||
-      window.location.hostname === "127.0.0.1" ||
-      window.location.hostname.startsWith("192.168."))
-  ) {
-    return `http://${window.location.hostname}:5000`;
-  }
-  return (
-    process.env.REACT_APP_API_URL?.replace(/\/api$/, "") ||
-    "https://decathlon-backend-3x2b.onrender.com"
-  );
-};
 
 const resolveImageUrl = (image) => {
   if (!image || typeof image !== "string") return "";

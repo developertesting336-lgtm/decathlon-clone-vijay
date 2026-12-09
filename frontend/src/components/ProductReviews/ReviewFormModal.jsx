@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { FaStar, FaRegStar } from "react-icons/fa";
 import { FiX, FiAlertCircle, FiCamera, FiTrash2, FiCheckCircle } from "react-icons/fi";
 import toast from "react-hot-toast";
-import api from "../../api/axios";
+import api, { getBackendBaseUrl } from "../../api/axios";
 import "./ReviewFormModal.css";
 
 const MAX_REVIEW_PHOTOS = 5;
@@ -14,21 +14,6 @@ const RATING_DESCRIPTIONS = {
   3: "Good",
   4: "Very Good",
   5: "Excellent",
-};
-
-const getBackendBaseUrl = () => {
-  if (
-    typeof window !== "undefined" &&
-    (window.location.hostname === "localhost" ||
-      window.location.hostname === "127.0.0.1" ||
-      window.location.hostname.startsWith("192.168."))
-  ) {
-    return `http://${window.location.hostname}:5000`;
-  }
-  return (
-    process.env.REACT_APP_API_URL?.replace(/\/api$/, "") ||
-    "https://decathlon-backend-3x2b.onrender.com"
-  );
 };
 
 export const resolveReviewImageUrl = (image) => {
