@@ -61,10 +61,12 @@ DNS
 ========================================
 */
 
-try {
-  dns.setServers(["8.8.8.8", "1.1.1.1"]);
-} catch (error) {
-  console.warn("Could not set custom DNS servers:", error.message);
+if (!process.env.VERCEL) {
+  try {
+    dns.setServers(["8.8.8.8", "1.1.1.1"]);
+  } catch (error) {
+    console.warn("Could not set custom DNS servers:", error.message);
+  }
 }
 
 const isAllowedOrigin = (origin) => {
@@ -181,14 +183,23 @@ const connectDB = async () => {
     return;
   }
 
+  if (!process.env.MONGO_URI) {
+    throw new Error("MONGO_URI environment variable is not configured");
+  }
+
   if (!mongoPromise) {
     mongoPromise = mongoose.connect(process.env.MONGO_URI, {
       serverSelectionTimeoutMS: 10000,
-      maxPoolSize: 50,
+      maxPoolSize: process.env.VERCEL ? 10 : 50,
     });
   }
 
-  await mongoPromise;
+  try {
+    await mongoPromise;
+  } catch (err) {
+    mongoPromise = null;
+    throw err;
+  }
 
   console.log("MongoDB Connected");
   seedAiKnowledge().catch((err) => console.error("Background AI Seed error:", err));
