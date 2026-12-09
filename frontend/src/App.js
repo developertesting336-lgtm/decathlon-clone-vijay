@@ -22,6 +22,10 @@ import ReferAndEarn from "./pages/ReferAndEarn";
 import Wishlist from "./pages/Wishlist";
 import GiftCards from "./pages/GiftCards";
 import ProductDetail from "./pages/ProductDetail";
+import SportsDirectory from "./pages/SportsDirectory";
+import SportLanding from "./pages/SportLanding";
+import SportsCommunity from "./pages/SportsCommunity";
+import ChallengeDetail from "./pages/ChallengeDetail";
 import InfoPage from "./pages/InfoPage";
 import Support from "./pages/Support/Support";
 import SupportCategory from "./pages/Support/SupportCategory";
@@ -117,6 +121,11 @@ function App() {
             <Route path="/home" element={<Home />} />
 
             {CategoryRoutes}
+
+            <Route path="/sports" element={<SportsDirectory />} />
+            <Route path="/sport/:slug" element={<SportLanding />} />
+            <Route path="/community" element={<SportsCommunity />} />
+            <Route path="/community/challenge/:id" element={<ChallengeDetail />} />
 
             <Route path="/product/:id" element={<ProductDetail />} />
             <Route path="/products/:id" element={<ProductDetail />} />

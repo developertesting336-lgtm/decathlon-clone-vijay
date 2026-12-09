@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { openLocationPickerModal, useDeliveryLocation } from "../../../utils/deliveryLocation";
 import "./CategoryNav.css";
 
@@ -230,6 +230,7 @@ const defaultMegaMenuData = {
 };
 
 const CategoryNav = ({ section, data }) => {
+  const navigate = useNavigate();
   const [activeCategory, setActiveCategory] = useState(null);
   const navRef = useRef(null);
   const { location: deliveryLocation, detecting: detectingLocation } = useDeliveryLocation();
@@ -299,6 +300,20 @@ const CategoryNav = ({ section, data }) => {
             onClick={() => handleCategoryClick("kids")}
           >
             Kids
+          </button>
+          <button
+            type="button"
+            className="category-tab-btn"
+            onClick={() => navigate("/sports")}
+          >
+            Shop by Sport
+          </button>
+          <button
+            type="button"
+            className="category-tab-btn"
+            onClick={() => navigate("/community")}
+          >
+            Sports Community
           </button>
         </div>
 

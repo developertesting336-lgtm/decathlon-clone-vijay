@@ -79,6 +79,14 @@ const productSchema = new mongoose.Schema(
       },
     ],
 
+    view360: {
+      enabled: { type: Boolean, default: false },
+      frames: [{ type: String, trim: true }],
+      defaultFrame: { type: Number, default: 0, min: 0 },
+      autoRotate: { type: Boolean, default: false },
+      spinSpeedMs: { type: Number, default: 80, min: 20, max: 500 },
+    },
+
     stock: {
       type: Number,
       required: true,

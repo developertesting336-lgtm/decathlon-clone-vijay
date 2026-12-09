@@ -38,6 +38,8 @@ import NotifyMe from "../components/NotifyMe/NotifyMe";
 import PriceHistoryChart from "../components/PriceHistoryChart/PriceHistoryChart";
 import VirtualTryOnModal from "../components/VirtualTryOn/VirtualTryOnModal";
 import FittingRoomModal from "../components/FittingRoomModal/FittingRoomModal";
+import Product360Viewer from "../components/Product360Viewer/Product360Viewer";
+import Product360Modal from "../components/Product360Viewer/Product360Modal";
 import JerseyCustomizer from "../components/JerseyCustomizer/JerseyCustomizer";
 import { useDeliveryLocation } from "../utils/deliveryLocation";
 import "../styles/ProductDetail.css";
@@ -188,101 +190,10 @@ const ProductDetail = () => {
   // Virtual Try-On modal
   const [showTryOnModal, setShowTryOnModal] = useState(false);
   const [isFittingRoomOpen, setIsFittingRoomOpen] = useState(false);
-  const [initialDroppedGarment, setInitialDroppedGarment] = useState(null);
-  const [activeDragItem, setActiveDragItem] = useState(null);
-  const [touchPointerPos, setTouchPointerPos] = useState({ x: 0, y: 0 });
 
-  // Thumbnail drag-and-drop triggers for AI Virtual Try-On
-  const handleThumbnailDragStart = (e, img, colorName = "") => {
-    const fullUrl = getImageUrl(img);
-    if (!fullUrl) return;
-    setInitialDroppedGarment(fullUrl);
-    setShowTryOnModal(true);
-
-    if (e.dataTransfer) {
-      const data = {
-        imageUrl: fullUrl,
-        name: product?.name,
-        color: colorName || selectedColor,
-      };
-      e.dataTransfer.setData("application/json", JSON.stringify(data));
-      e.dataTransfer.setData("text/plain", fullUrl);
-      e.dataTransfer.effectAllowed = "copy";
-    }
-  };
-
-  const handleThumbnailPointerDown = (e, img, colorName = "") => {
-    if (e.button !== undefined && e.button !== 0) return;
-    const fullUrl = getImageUrl(img);
-    if (!fullUrl) return;
-
-    const startX = e.clientX;
-    const startY = e.clientY;
-    let dragTriggered = false;
-
-    const onPointerMove = (moveEvent) => {
-      const dist = Math.hypot(
-        moveEvent.clientX - startX,
-        moveEvent.clientY - startY
-      );
-      if (dist > 8) {
-        dragTriggered = true;
-        setActiveDragItem({
-          imageUrl: fullUrl,
-          color: colorName || selectedColor,
-        });
-        setTouchPointerPos({ x: moveEvent.clientX, y: moveEvent.clientY });
-        setShowTryOnModal(true);
-        setInitialDroppedGarment(fullUrl);
-
-        const dropZone = document.querySelector('[data-drop-zone="vton-model"]');
-        if (dropZone) {
-          const rect = dropZone.getBoundingClientRect();
-          const isInside =
-            moveEvent.clientX >= rect.left &&
-            moveEvent.clientX <= rect.right &&
-            moveEvent.clientY >= rect.top &&
-            moveEvent.clientY <= rect.bottom;
-          if (isInside) {
-            dropZone.classList.add("drag-over");
-          } else {
-            dropZone.classList.remove("drag-over");
-          }
-        }
-      }
-    };
-
-    const onPointerUp = (upEvent) => {
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("pointercancel", onPointerUp);
-
-      if (dragTriggered) {
-        const dropZone = document.querySelector('[data-drop-zone="vton-model"]');
-        if (dropZone) {
-          dropZone.classList.remove("drag-over");
-          const rect = dropZone.getBoundingClientRect();
-          const isInside =
-            upEvent.clientX >= rect.left &&
-            upEvent.clientX <= rect.right &&
-            upEvent.clientY >= rect.top &&
-            upEvent.clientY <= rect.bottom;
-          if (isInside) {
-            setInitialDroppedGarment(fullUrl);
-            toast.success("Garment dropped onto model! Ready to generate.", {
-              id: "pdp-drop-success",
-              icon: "✨",
-            });
-          }
-        }
-      }
-      setActiveDragItem(null);
-    };
-
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("pointercancel", onPointerUp);
-  };
+  // 360° Viewer state
+  const [mediaViewMode, setMediaViewMode] = useState("photos");
+  const [is360ModalOpen, setIs360ModalOpen] = useState(false);
 
   // Rating and reviews summary
   const [ratingSummary, setRatingSummary] = useState({
@@ -811,6 +722,11 @@ const ProductDetail = () => {
     : [];
   const displayImages = images.slice(0, 4);
   const remainingImagesCount = images.length > 4 ? images.length - 4 : 0;
+  const has360View = Boolean(
+    product.view360?.enabled &&
+      Array.isArray(product.view360?.frames) &&
+      product.view360.frames.length >= 6
+  );
 
   return (
     <div className="product-detail-page">
@@ -822,47 +738,77 @@ const ProductDetail = () => {
             MAIN 2-COLUMN GRID (MOSAIC LEFT + BUYBOX RIGHT)
         ===================================================== */}
         <div className="pdp-main-grid">
-          {/* LEFT: 2-COLUMN IMAGE MOSAIC (SCREENSHOT 1 & 3) */}
-          <div className="pdp-mosaic-container">
-            {displayImages.length > 0 ? (
-              displayImages.map((img, idx) => (
-                <div
-                  key={idx}
-                  className="pdp-mosaic-item pdp-draggable-mosaic-item"
-                  draggable={true}
-                  onDragStart={(e) => handleThumbnailDragStart(e, img)}
-                  onPointerDown={(e) => handleThumbnailPointerDown(e, img)}
-                  title="Drag to Decathlon Fitting Room model to try on"
+          {/* LEFT: 2-COLUMN IMAGE MOSAIC OR 360° VIEWER */}
+          <div className="pdp-media-column">
+            {has360View && (
+              <div className="pdp-media-tabs" role="tablist" aria-label="Product media views">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mediaViewMode === "photos"}
+                  className={`pdp-media-tab ${mediaViewMode === "photos" ? "active" : ""}`}
+                  onClick={() => setMediaViewMode("photos")}
                 >
-                  <img
-                    src={getImageUrl(img)}
-                    alt={`${product.name} view ${idx + 1}`}
-                  />
-                  <div className="pdp-mosaic-drag-badge">
-                    <span>⠿ Drag to Try-On</span>
-                  </div>
-                  {idx === 3 && remainingImagesCount > 0 && (
-                    <span className="pdp-mosaic-badge-more">
-                      {remainingImagesCount} more
-                    </span>
-                  )}
-                </div>
-              ))
+                  Photos ({images.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mediaViewMode === "360"}
+                  className={`pdp-media-tab ${mediaViewMode === "360" ? "active" : ""}`}
+                  onClick={() => setMediaViewMode("360")}
+                >
+                  360° View
+                </button>
+              </div>
+            )}
+
+            {has360View && mediaViewMode === "360" ? (
+              <Product360Viewer
+                frames={product.view360.frames}
+                productName={product.name}
+                autoRotate={Boolean(product.view360.autoRotate)}
+                spinSpeedMs={product.view360.spinSpeedMs || 80}
+                defaultFrame={product.view360.defaultFrame || 0}
+                resolveImageUrl={getImageUrl}
+                onExpand={() => setIs360ModalOpen(true)}
+              />
             ) : (
-              <div
-                className="pdp-mosaic-item"
-                style={{
-                  gridColumn: "1 / -1",
-                  minHeight: "340px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  background: "#f4f6f8",
-                  color: "#64748b",
-                  fontWeight: 600,
-                }}
-              >
-                No product image available
+              <div className="pdp-mosaic-container">
+                {displayImages.length > 0 ? (
+                  displayImages.map((img, idx) => (
+                    <div
+                      key={idx}
+                      className="pdp-mosaic-item"
+                    >
+                      <img
+                        src={getImageUrl(img)}
+                        alt={`${product.name} view ${idx + 1}`}
+                      />
+                      {idx === 3 && remainingImagesCount > 0 && (
+                        <span className="pdp-mosaic-badge-more">
+                          {remainingImagesCount} more
+                        </span>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <div
+                    className="pdp-mosaic-item"
+                    style={{
+                      gridColumn: "1 / -1",
+                      minHeight: "340px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      background: "#f4f6f8",
+                      color: "#64748b",
+                      fontWeight: 600,
+                    }}
+                  >
+                    No product image available
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1040,20 +986,13 @@ const ProductDetail = () => {
                           key={idx}
                           type="button"
                           className={`pdp-colour-card-btn ${selectedColor === color ? "active" : ""}`}
-                          draggable={Boolean(colorImg)}
-                          onDragStart={(e) =>
-                            colorImg && handleThumbnailDragStart(e, colorImg, color)
-                          }
-                          onPointerDown={(e) =>
-                            colorImg && handleThumbnailPointerDown(e, colorImg, color)
-                          }
                           onClick={() => {
                             setSelectedColor(color);
                             toast.success(`Selected color: ${color}`, {
                               id: "pdp-color-toast",
                             });
                           }}
-                          title={`Color: ${color} (Drag onto model to try on)`}
+                          title={`Color: ${color}`}
                         >
                           {images.length > 0 ? (
                             <img
@@ -1727,27 +1666,22 @@ const ProductDetail = () => {
             ? product.color.indexOf(selectedColor)
             : -1;
         const activeGarmentImageUrl =
-          initialDroppedGarment ||
-          (selectedColorIndex >= 0 && images[selectedColorIndex]
+          selectedColorIndex >= 0 && images[selectedColorIndex]
             ? getImageUrl(images[selectedColorIndex])
             : images[0]
               ? getImageUrl(images[0])
               : product?.image
                 ? getImageUrl(product.image)
-                : "");
+                : "";
 
         return (
           <VirtualTryOnModal
             isOpen={showTryOnModal}
-            onClose={() => {
-              setShowTryOnModal(false);
-              setInitialDroppedGarment(null);
-            }}
+            onClose={() => setShowTryOnModal(false)}
             product={product}
             selectedGarmentImage={activeGarmentImageUrl}
             selectedColor={selectedColor}
             onAddToCart={() => handleAddToCart(product)}
-            initialDroppedGarment={initialDroppedGarment}
           />
         );
       })()}
@@ -1773,32 +1707,14 @@ const ProductDetail = () => {
         selectedColor={selectedColor}
       />
 
-      {/* Floating Touch Drag Avatar for Mobile */}
-      {activeDragItem && (
-        <div
-          className="pdp-touch-drag-avatar"
-          style={{
-            position: "fixed",
-            left: `${touchPointerPos.x - 30}px`,
-            top: `${touchPointerPos.y - 30}px`,
-            pointerEvents: "none",
-            zIndex: 9999999,
-          }}
-        >
-          <img
-            src={activeDragItem.imageUrl}
-            alt="Dragging"
-            style={{
-              width: "60px",
-              height: "60px",
-              borderRadius: "12px",
-              objectFit: "cover",
-              border: "2.5px solid #0082c3",
-              boxShadow: "0 8px 24px rgba(0, 130, 195, 0.4)",
-              background: "#fff",
-            }}
-          />
-        </div>
+      {has360View && (
+        <Product360Modal
+          isOpen={is360ModalOpen}
+          onClose={() => setIs360ModalOpen(false)}
+          productName={product.name}
+          view360={product.view360}
+          resolveImageUrl={getImageUrl}
+        />
       )}
 
       <Footer />

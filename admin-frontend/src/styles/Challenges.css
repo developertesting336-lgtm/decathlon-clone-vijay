@@ -1,0 +1,259 @@
+.admin-challenges-page {
+  padding: 24px;
+}
+
+.admin-challenges-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+
+.admin-challenges-header h1 {
+  margin: 0 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.5rem;
+  color: #0f172a;
+}
+
+.admin-challenges-header p {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.92rem;
+}
+
+.admin-challenges-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.ch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #0f172a;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ch-btn--primary {
+  background: #3643ba;
+  border-color: #3643ba;
+  color: #fff;
+}
+
+.ch-btn--danger {
+  color: #dc2626;
+  border-color: #fecaca;
+}
+
+.ch-empty {
+  padding: 48px 20px;
+  text-align: center;
+  background: #fff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+  color: #64748b;
+}
+
+.ch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 18px;
+}
+
+.ch-card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.ch-card-banner {
+  position: relative;
+  height: 130px;
+  background: linear-gradient(135deg, #1d2671, #3643ba);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.ch-card-banner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ch-status-pill {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: capitalize;
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.ch-status-pill.active {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.ch-status-pill.upcoming {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.ch-card-body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.ch-sport-tag {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #3643ba;
+  text-transform: uppercase;
+}
+
+.ch-card-body h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #0f172a;
+}
+
+.ch-card-body p {
+  margin: 0;
+  font-size: 0.84rem;
+  color: #475569;
+  flex: 1;
+}
+
+.ch-stats-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  color: #475569;
+  padding-top: 6px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.ch-card-footer {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ch-card-footer .ch-btn {
+  flex: 1;
+}
+
+.ch-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1200;
+  padding: 20px;
+}
+
+.ch-modal-dialog {
+  width: min(640px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 12px;
+  padding: 20px 24px;
+}
+
+.ch-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.ch-modal-header h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.ch-modal-close {
+  border: none;
+  background: #f1f5f9;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ch-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ch-modal-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.ch-modal-form input[type="text"],
+.ch-modal-form input[type="number"],
+.ch-modal-form input[type="date"],
+.ch-modal-form select,
+.ch-modal-form textarea {
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+
+.ch-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.ch-checkbox {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px !important;
+}
+
+.ch-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+}

@@ -1,0 +1,353 @@
+.sport-landing-page {
+  min-height: 100vh;
+  background: #f8fafc;
+}
+
+.sport-hero {
+  background-size: cover;
+  background-position: center;
+  color: #ffffff;
+  padding: 52px 20px;
+}
+
+.sport-hero-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.sport-breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(255, 255, 255, 0.9);
+  text-decoration: none;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.sport-hero-badge {
+  background: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(6px);
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.sport-hero h1 {
+  margin: 0;
+  font-size: clamp(2rem, 4vw, 3rem);
+  font-weight: 800;
+}
+
+.sport-hero-tagline {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.95);
+}
+
+.sport-hero-desc {
+  margin: 0;
+  max-width: 640px;
+  color: rgba(255, 255, 255, 0.86);
+  line-height: 1.5;
+}
+
+.sport-hero-cta {
+  margin-top: 6px;
+  background: #ffffff;
+  color: #1e293b;
+  text-decoration: none;
+  font-weight: 700;
+  padding: 11px 22px;
+  border-radius: 8px;
+}
+
+.sport-landing-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 32px 20px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}
+
+.sport-section-title {
+  margin: 0 0 16px;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.sport-skill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+}
+
+.sport-skill-card {
+  text-align: left;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sport-skill-card.active {
+  border-color: #3643ba;
+  background: #eef2ff;
+}
+
+.sport-skill-card strong {
+  color: #0f172a;
+  font-size: 1rem;
+}
+
+.sport-skill-card span {
+  color: #64748b;
+  font-size: 0.85rem;
+}
+
+.sport-catalog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.sport-catalog-controls {
+  display: flex;
+  gap: 10px;
+}
+
+.sport-catalog-controls select {
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.sport-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 20px;
+}
+
+.sport-pill {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sport-pill.active {
+  background: #3643ba;
+  border-color: #3643ba;
+  color: #ffffff;
+}
+
+.sport-products-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 18px;
+}
+
+.sport-product-card {
+  position: relative;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  overflow: hidden;
+  transition: box-shadow 0.15s ease;
+}
+
+.sport-product-card:hover {
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+}
+
+.sport-wish-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.sport-wish-btn.active {
+  color: #dc2626;
+  border-color: #fecaca;
+}
+
+.sport-product-link {
+  text-decoration: none;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.sport-product-img {
+  height: 210px;
+  background: #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sport-product-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sport-product-info {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sport-product-brand {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #3643ba;
+}
+
+.sport-product-info h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  color: #0f172a;
+}
+
+.sport-product-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.sport-product-price {
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.sport-product-mrp {
+  font-size: 0.82rem;
+  color: #94a3b8;
+  text-decoration: line-through;
+}
+
+.sport-product-rating {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.sport-bundles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.sport-bundle-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 16px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.sport-bundle-cta {
+  color: #3643ba;
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+
+.sport-guides-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sport-guide-accordion {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.sport-guide-trigger {
+  width: 100%;
+  border: none;
+  background: #ffffff;
+  padding: 14px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.sport-guide-body {
+  padding: 0 18px 16px;
+  color: #475569;
+  font-size: 0.92rem;
+}
+
+.sport-guide-body ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.sport-empty-box,
+.sport-landing-error {
+  text-align: center;
+  padding: 48px 20px;
+  background: #ffffff;
+  border-radius: 12px;
+  border: 1px dashed #cbd5e1;
+  color: #64748b;
+}
+
+.sport-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #3643ba;
+  font-weight: 700;
+  text-decoration: none;
+}

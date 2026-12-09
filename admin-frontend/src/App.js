@@ -14,6 +14,8 @@ import ViewProduct from "./components/product/ViewProduct";
 import KitBundles from "./pages/KitBundles";
 
 import Categories from "./pages/Categories";
+import Sports from "./pages/Sports";
+import Challenges from "./pages/Challenges";
 import AddCategory from "./components/category/AddCategory";
 import EditCategory from "./components/category/EditCategory";
 
@@ -185,6 +187,28 @@ function App() {
             <AdminProtectedRoute module="categories" action="edit">
               <AdminLayout>
                 <EditCategory />
+              </AdminLayout>
+            </AdminProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/sports"
+          element={
+            <AdminProtectedRoute module="categories" action="view">
+              <AdminLayout>
+                <Sports />
+              </AdminLayout>
+            </AdminProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/challenges"
+          element={
+            <AdminProtectedRoute module="categories" action="view">
+              <AdminLayout>
+                <Challenges />
               </AdminLayout>
             </AdminProtectedRoute>
           }

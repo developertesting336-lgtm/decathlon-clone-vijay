@@ -16,6 +16,7 @@ import VariantMatrix, { buildVariantCombinations } from "./VariantMatrix";
 import FanGearCustomizationSection, {
   DEFAULT_CUSTOMIZATION_CONFIG,
 } from "./FanGearCustomizationSection";
+import View360Section, { DEFAULT_VIEW360_CONFIG } from "./View360Section";
 import {
   ALLOWED_IMAGE_ACCEPT,
   computeSyncedPricing,
@@ -35,6 +36,9 @@ const EditProduct = () => {
   const categoryDropdownRef = useRef(null);
   const [existingImages, setExistingImages] = useState([]);
   const [newImages, setNewImages] = useState([]);
+  const [view360Config, setView360Config] = useState(DEFAULT_VIEW360_CONFIG);
+  const [existingFrames360, setExistingFrames360] = useState([]);
+  const [newFrames360, setNewFrames360] = useState([]);
   const [customSubcategoryMode, setCustomSubcategoryMode] = useState(false);
 
   useEffect(() => {
@@ -233,6 +237,16 @@ const EditProduct = () => {
         });
 
         setExistingImages(product.images || []);
+        setView360Config({
+          ...DEFAULT_VIEW360_CONFIG,
+          enabled: Boolean(product.view360?.enabled),
+          autoRotate: Boolean(product.view360?.autoRotate),
+          spinSpeedMs: Number(product.view360?.spinSpeedMs || 80),
+          defaultFrame: Number(product.view360?.defaultFrame || 0),
+        });
+        setExistingFrames360(
+          Array.isArray(product.view360?.frames) ? product.view360.frames : []
+        );
       } catch (error) {
         toast.error(
           error.response?.data?.message || "Failed to load product"
@@ -437,6 +451,12 @@ const EditProduct = () => {
 
       newImages.forEach((image) => {
         data.append("images", image);
+      });
+
+      data.append("view360", JSON.stringify(view360Config));
+      data.append("existingFrames360", JSON.stringify(existingFrames360));
+      newFrames360.forEach((frame) => {
+        data.append("frames360", frame);
       });
 
       await api.put(`/products/${id}`, data);
@@ -916,6 +936,16 @@ const EditProduct = () => {
             </div>
           )}
         </section>
+
+        <View360Section
+          view360Config={view360Config}
+          onConfigChange={setView360Config}
+          existingFrames={existingFrames360}
+          onExistingFramesChange={setExistingFrames360}
+          newFrames={newFrames360}
+          onNewFramesChange={setNewFrames360}
+          resolveImageUrl={getImageUrl}
+        />
 
         {/* ACTIONS */}
         <div className="form-actions">

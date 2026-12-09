@@ -16,6 +16,8 @@ import jwt from "jsonwebtoken";
 
 import adminRoutes from "./routes/adminRoutes.js";
 import categoryRoutes from "./routes/categoryRoutes.js";
+import sportRoutes from "./routes/sportRoutes.js";
+import challengeRoutes from "./routes/challengeRoutes.js";
 import productRoutes from "./routes/productRoutes.js";
 import bundleRoutes from "./routes/bundleRoutes.js";
 import referralRoutes from "./routes/referralRoutes.js";
@@ -224,6 +226,10 @@ app.use("/api/auth", adminRoutes);
 app.use("/auth", adminRoutes);
 
 app.use("/api/categories", categoryRoutes);
+app.use("/api/sports", sportRoutes);
+app.use("/sports", sportRoutes);
+app.use("/api/challenges", challengeRoutes);
+app.use("/challenges", challengeRoutes);
 
 app.use("/api/products/visual-search", visualSearchRoutes);
 app.use("/products/visual-search", visualSearchRoutes);

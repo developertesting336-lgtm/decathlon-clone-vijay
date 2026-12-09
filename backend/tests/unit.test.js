@@ -5,6 +5,10 @@ import Order from "../models/Order.js";
 import Otp from "../models/Otp.js";
 import Product from "../models/Product.js";
 import Category from "../models/Category.js";
+import Sport, { slugifySport } from "../models/Sport.js";
+import Challenge, { slugifyChallenge } from "../models/Challenge.js";
+import ChallengeParticipation from "../models/ChallengeParticipation.js";
+import { computeChallengeStatus } from "../controllers/challengeController.js";
 import Review from "../models/Review.js";
 import { isRequestAdmin } from "../middleware/authMiddleware.js";
 import { generateCardNumberForUser } from "../controllers/userController.js";
@@ -335,6 +339,35 @@ test("Product model supports variants matrix and active/draft/archived status", 
   assert.ok(err?.errors?.status, "Expected validation error for unsupported product status");
 });
 
+test("Product model validates view360 subdocument defaults and bounds", () => {
+  const validProduct = new Product({
+    name: "360 Helmet",
+    description: "Cycling helmet with 360 viewer",
+    price: 2999,
+    stock: 15,
+    view360: {
+      enabled: true,
+      frames: ["f1.webp", "f2.webp", "f3.webp", "f4.webp", "f5.webp", "f6.webp"],
+      defaultFrame: 0,
+      autoRotate: true,
+      spinSpeedMs: 80,
+    },
+  });
+  assert.equal(validProduct.validateSync(), undefined);
+  assert.equal(validProduct.view360.enabled, true);
+  assert.equal(validProduct.view360.frames.length, 6);
+
+  const badSpeedProduct = new Product({
+    name: "360 Helmet Bad Speed",
+    description: "Invalid spin speed",
+    price: 2999,
+    stock: 15,
+    view360: { spinSpeedMs: 5 },
+  });
+  const err = badSpeedProduct.validateSync();
+  assert.ok(err?.errors["view360.spinSpeedMs"], "Expected validation error when spinSpeedMs < 20");
+});
+
 test("Category model supports slug, parentCategory, subcategories and bulkUpdateCategories validates inputs", async () => {
   const cat = new Category({
     name: "Running Shoes",
@@ -365,6 +398,59 @@ test("Category model supports slug, parentCategory, subcategories and bulkUpdate
     mockRes
   );
   assert.equal(statusCode, 400);
+});
+
+test("Sport model auto-generates slug and validates buyingGuides & skillLevels", async () => {
+  assert.equal(slugifySport("Hiking & Trekking"), "hiking-and-trekking");
+
+  const sport = new Sport({
+    name: "Hiking & Trekking",
+    tagline: "Trail-ready footwear, packs & shelters",
+    skillLevels: [
+      { label: "Beginner", description: "Day hikes", filterTag: "day-hike" },
+    ],
+    buyingGuides: [
+      {
+        title: "Choosing Trail Shoes",
+        summary: "Match sole grip to terrain.",
+        tips: ["Size up half a size for descents"],
+      },
+    ],
+  });
+  await sport.validate();
+  assert.equal(sport.slug, "hiking-and-trekking");
+  assert.equal(sport.isActive, true);
+  assert.equal(sport.buyingGuides[0].tips.length, 1);
+});
+
+test("Challenge and ChallengeParticipation validate slug, status computation, and logs", async () => {
+  assert.equal(slugifyChallenge("30-Day 50K Run Challenge"), "30-day-50k-run-challenge");
+
+  const now = new Date("2026-06-15T12:00:00Z");
+  const challenge = new Challenge({
+    title: "30-Day 50K Run Challenge",
+    sport: "Running",
+    metricType: "distance_km",
+    targetValue: 50,
+    startDate: new Date("2026-06-01T00:00:00Z"),
+    endDate: new Date("2026-06-30T23:59:59Z"),
+    rewardPoints: 250,
+    badgeName: "50K Finisher",
+  });
+  await challenge.validate();
+  assert.equal(challenge.slug, "30-day-50k-run-challenge");
+  assert.equal(computeChallengeStatus(challenge, now), "active");
+  assert.equal(computeChallengeStatus(challenge, new Date("2026-05-01T00:00:00Z")), "upcoming");
+  assert.equal(computeChallengeStatus(challenge, new Date("2026-07-05T00:00:00Z")), "completed");
+
+  const part = new ChallengeParticipation({
+    challengeId: challenge._id,
+    userId: "650000000000000000000099",
+    progressValue: 12.5,
+    logs: [{ value: 12.5, note: "Morning run" }],
+  });
+  await part.validate();
+  assert.equal(part.logs.length, 1);
 });
 
 test("RBAC permissions resolve role presets, custom overrides, and admin bypass", () => {

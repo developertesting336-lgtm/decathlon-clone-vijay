@@ -325,6 +325,70 @@ const normalizeVariants = (raw, fallbackPrice = 0) => {
     .filter((v) => v.color || v.size);
 };
 
+const extractUploadedFiles = (files, fieldName) => {
+  if (!files) return [];
+  if (Array.isArray(files)) {
+    return fieldName === "images" ? files : [];
+  }
+  return Array.isArray(files[fieldName]) ? files[fieldName] : [];
+};
+
+const parseJsonArrayField = (rawValue, fallback = []) => {
+  if (rawValue === undefined) return fallback;
+  if (Array.isArray(rawValue)) return rawValue.filter(Boolean);
+  if (typeof rawValue === "string") {
+    const trimmed = rawValue.trim();
+    if (!trimmed) return [];
+    const parsed = JSON.parse(trimmed);
+    return Array.isArray(parsed) ? parsed.filter(Boolean) : [];
+  }
+  return fallback;
+};
+
+const buildView360Payload = (rawView360, baseFrames = [], uploadedFrames = [], currentView360 = {}) => {
+  let parsed = rawView360;
+  if (typeof rawView360 === "string") {
+    try {
+      parsed = rawView360.trim() ? JSON.parse(rawView360) : {};
+    } catch {
+      parsed = {};
+    }
+  }
+  if (typeof parsed !== "object" || parsed === null) {
+    parsed = {};
+  }
+
+  const frames = [...baseFrames, ...uploadedFrames].map((f) => String(f || "").trim()).filter(Boolean);
+  const maxFrameIdx = Math.max(0, frames.length - 1);
+  const rawDefaultFrame = Number(parsed.defaultFrame ?? currentView360.defaultFrame ?? 0);
+  const defaultFrame = Number.isFinite(rawDefaultFrame)
+    ? Math.min(maxFrameIdx, Math.max(0, Math.floor(rawDefaultFrame)))
+    : 0;
+  const rawSpinSpeed = Number(parsed.spinSpeedMs ?? currentView360.spinSpeedMs ?? 80);
+  const spinSpeedMs = Number.isFinite(rawSpinSpeed)
+    ? Math.min(500, Math.max(20, Math.floor(rawSpinSpeed)))
+    : 80;
+  const autoRotate =
+    parsed.autoRotate !== undefined
+      ? parsed.autoRotate === true || parsed.autoRotate === "true"
+      : Boolean(currentView360.autoRotate);
+
+  const requestedEnabled =
+    parsed.enabled !== undefined
+      ? parsed.enabled === true || parsed.enabled === "true"
+      : frames.length >= 6
+        ? currentView360.enabled !== false
+        : false;
+
+  return {
+    enabled: frames.length >= 6 && requestedEnabled,
+    frames,
+    defaultFrame,
+    autoRotate,
+    spinSpeedMs,
+  };
+};
+
 const normalizeCustomizationConfig = (rawConfig) => {
   if (!rawConfig) return undefined;
   let parsed = rawConfig;
@@ -399,6 +463,7 @@ const createProduct = async (req, res) => {
       kitType,
       season,
       customizationConfig,
+      view360,
       size,
       color,
       variants,
@@ -476,10 +541,17 @@ const createProduct = async (req, res) => {
     }
 
     /*
-    IMAGES
+    IMAGES & 360° FRAMES
     */
 
-    const images = await getMultipleImageUrls(req.files, "products");
+    const imageFiles = extractUploadedFiles(req.files, "images");
+    const frame360Files = extractUploadedFiles(req.files, "frames360");
+    const images = await getMultipleImageUrls(imageFiles, "products");
+    const uploadedFrames360 =
+      frame360Files.length > 0
+        ? await getMultipleImageUrls(frame360Files, "products/360")
+        : [];
+    const view360Payload = buildView360Payload(view360, [], uploadedFrames360);
 
     const productVariants = normalizeVariants(
       variants,
@@ -531,6 +603,7 @@ const createProduct = async (req, res) => {
       ...(normalizeCustomizationConfig(customizationConfig)
         ? { customizationConfig: normalizeCustomizationConfig(customizationConfig) }
         : {}),
+      view360: view360Payload,
       size: productSize,
       color: productColor,
       variants: productVariants,
@@ -1444,6 +1517,8 @@ const updateProduct = async (req, res) => {
       color,
       isActive,
       existingImages,
+      existingFrames360,
+      view360,
     } = req.body;
 
     /*
@@ -1677,12 +1752,52 @@ const updateProduct = async (req, res) => {
     ========================================
     */
 
-    if (req.files && req.files.length > 0) {
-      console.log(`Uploading ${req.files.length} new image(s)...`);
+    const newImageFiles = extractUploadedFiles(req.files, "images");
+    if (newImageFiles.length > 0) {
+      console.log(`Uploading ${newImageFiles.length} new image(s)...`);
 
-      const newImages = await getMultipleImageUrls(req.files, "products");
+      const newImages = await getMultipleImageUrls(newImageFiles, "products");
 
       remainingImages = [...remainingImages, ...newImages];
+    }
+
+    /*
+    ========================================
+    360° VIEWER FRAMES
+    ========================================
+    */
+
+    let remainingFrames360 = Array.isArray(product.view360?.frames)
+      ? product.view360.frames
+      : [];
+
+    if (existingFrames360 !== undefined) {
+      try {
+        remainingFrames360 = parseJsonArrayField(existingFrames360, []);
+      } catch (error) {
+        return res.status(400).json({
+          message: "Invalid existingFrames360 data",
+        });
+      }
+    }
+
+    const newFrame360Files = extractUploadedFiles(req.files, "frames360");
+    const uploadedFrames360 =
+      newFrame360Files.length > 0
+        ? await getMultipleImageUrls(newFrame360Files, "products/360")
+        : [];
+
+    if (
+      existingFrames360 !== undefined ||
+      uploadedFrames360.length > 0 ||
+      view360 !== undefined
+    ) {
+      product.view360 = buildView360Payload(
+        view360,
+        remainingFrames360,
+        uploadedFrames360,
+        product.view360 || {}
+      );
     }
 
     /*

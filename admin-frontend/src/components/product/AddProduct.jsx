@@ -16,6 +16,7 @@ import VariantMatrix, { buildVariantCombinations } from "./VariantMatrix";
 import FanGearCustomizationSection, {
   DEFAULT_CUSTOMIZATION_CONFIG,
 } from "./FanGearCustomizationSection";
+import View360Section, { DEFAULT_VIEW360_CONFIG } from "./View360Section";
 import {
   ALLOWED_IMAGE_ACCEPT,
   computeSyncedPricing,
@@ -33,6 +34,8 @@ const AddProduct = () => {
   const [categorySearchQuery, setCategorySearchQuery] = useState("");
   const categoryDropdownRef = useRef(null);
   const [images, setImages] = useState([]);
+  const [view360Config, setView360Config] = useState(DEFAULT_VIEW360_CONFIG);
+  const [frames360, setFrames360] = useState([]);
   const [customSubcategoryMode, setCustomSubcategoryMode] = useState(false);
 
   useEffect(() => {
@@ -338,6 +341,11 @@ const AddProduct = () => {
 
       images.forEach((image) => {
         data.append("images", image);
+      });
+
+      data.append("view360", JSON.stringify(view360Config));
+      frames360.forEach((frame) => {
+        data.append("frames360", frame);
       });
 
       await api.post("/products", data);
@@ -792,6 +800,13 @@ const AddProduct = () => {
             </div>
           )}
         </section>
+
+        <View360Section
+          view360Config={view360Config}
+          onConfigChange={setView360Config}
+          newFrames={frames360}
+          onNewFramesChange={setFrames360}
+        />
 
         {/* ACTIONS */}
         <div className="form-actions">

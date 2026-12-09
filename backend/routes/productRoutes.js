@@ -31,14 +31,19 @@ const ALLOWED_PRODUCT_IMAGE_MIMES = new Set([
 const ALLOWED_PRODUCT_IMAGE_EXT = /\.(jpe?g|png|webp)$/i;
 
 const uploadProductImages = (req, res, next) => {
-  upload.array("images", 5)(req, res, (err) => {
+  upload.fields([
+    { name: "images", maxCount: 5 },
+    { name: "frames360", maxCount: 36 },
+  ])(req, res, (err) => {
     if (err) {
       return res.status(400).json({
         success: false,
         message: err.message || "Invalid image upload",
       });
     }
-    const files = Array.isArray(req.files) ? req.files : [];
+    const imageFiles = Array.isArray(req.files?.images) ? req.files.images : [];
+    const frameFiles = Array.isArray(req.files?.frames360) ? req.files.frames360 : [];
+    const files = [...imageFiles, ...frameFiles];
     for (const file of files) {
       const mime = (file.mimetype || "").toLowerCase();
       const name = file.originalname || "";

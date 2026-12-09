@@ -27,6 +27,8 @@ import {
   MdDevices,
   MdHistory,
   MdLayers,
+  MdSportsSoccer,
+  MdEmojiEvents,
 } from "react-icons/md";
 
 import api from "../api/axios";
@@ -132,6 +134,8 @@ const AdminLayout = ({ children }) => {
   const isProductsActive = location.pathname.startsWith("/products");
   const isKitBundlesActive = location.pathname.startsWith("/kit-bundles");
   const isCategoriesActive = location.pathname.startsWith("/categories");
+  const isSportsActive = location.pathname.startsWith("/sports");
+  const isChallengesActive = location.pathname.startsWith("/challenges");
   const isReviewsActive = location.pathname.startsWith("/reviews");
   const isProductQuestionsActive = location.pathname.startsWith("/product-questions");
   const isSizeGuidesActive = location.pathname.startsWith("/size-guides");
@@ -333,6 +337,30 @@ const AdminLayout = ({ children }) => {
             >
               <MdCategory />
               {sidebarOpen && <span>Categories</span>}
+            </button>
+          )}
+
+          {canCategories && (
+            <button
+              type="button"
+              className={isSportsActive ? "active" : ""}
+              onClick={() => handleNav("/sports")}
+              title="Shop by Sport"
+            >
+              <MdSportsSoccer />
+              {sidebarOpen && <span>Shop by Sport</span>}
+            </button>
+          )}
+
+          {canCategories && (
+            <button
+              type="button"
+              className={isChallengesActive ? "active" : ""}
+              onClick={() => handleNav("/challenges")}
+              title="Sports Challenges"
+            >
+              <MdEmojiEvents />
+              {sidebarOpen && <span>Challenges</span>}
             </button>
           )}
 

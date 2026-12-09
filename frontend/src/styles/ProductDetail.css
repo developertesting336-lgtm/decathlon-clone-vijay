@@ -78,6 +78,41 @@
    LEFT SIDE: 2-COLUMN IMAGE MOSAIC (AS SEEN IN SCREENSHOT)
 ===================================================== */
 
+.pdp-media-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.pdp-media-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #f1f5f9;
+  padding: 4px;
+  border-radius: 8px;
+  align-self: flex-start;
+}
+
+.pdp-media-tab {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.pdp-media-tab.active {
+  background: #ffffff;
+  color: #3643ba;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+}
+
 .pdp-mosaic-container {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1429,7 +1464,42 @@
     padding: 10px var(--page-padding-x, 16px) 40px;
   }
 
-  .pdp-mosaic-container {
+  .pdp-media-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.pdp-media-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #f1f5f9;
+  padding: 4px;
+  border-radius: 8px;
+  align-self: flex-start;
+}
+
+.pdp-media-tab {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.pdp-media-tab.active {
+  background: #ffffff;
+  color: #3643ba;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+}
+
+.pdp-mosaic-container {
     grid-template-columns: 1fr;
   }
 
